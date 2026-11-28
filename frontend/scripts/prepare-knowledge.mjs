@@ -100,3 +100,20 @@ const editableIntel = originalIntel
   .replace('<h2>{article.title}</h2><p>{article.summary}</p>', '<EditorialCopy id={article.id} title={article.title} summary={article.summary} preview={article.relevance}/>')
 if ((editableIntel.match(/<EditorialCopy /g)||[]).length !== 2) throw Error('Review industry intelligence card adapter')
 writeFileSync(app,"import { BriefList, EditorialCopy, EditorialProvider, ManualIntelligence } from '../EditorialCopy'\n"+editableIntel)
+
+// The unified bundle pins the UI, while customer intake dates are published independently.
+const leadHook = readFileSync(publicData,'utf8')
+const hookReturn = '  return {leads,status,message,revision,refresh}'
+const timelineFile = join(target,'features/market/LeadTimelineControls.tsx')
+const timelineSource = readFileSync(timelineFile,'utf8')
+const marketWithTimeline = readFileSync(marketViewFile,'utf8')
+if (!leadHook.includes(hookReturn) || !timelineSource.includes('hideOrder = false') ||
+    !marketWithTimeline.includes('<LeadTimelineControls hideOrder')) throw Error('Review initial customer snapshot integration')
+writeFileSync(publicData, leadHook.replace(hookReturn,
+  '  useEffect(()=>{ void refresh() },[])\n'+hookReturn))
+writeFileSync(timelineFile, timelineSource
+  .replace('hideOrder = false','snapshotReady = true, hideOrder = false')
+  .replace('hideOrder?: boolean;', 'snapshotReady?: boolean; hideOrder?: boolean;')
+  .replace('{counts.today}<small> 家</small>',"{snapshotReady ? counts.today : '—'}{snapshotReady && <small> 家</small>}")
+  .replace('{counts.last7}<small> 家</small>',"{snapshotReady ? counts.last7 : '—'}{snapshotReady && <small> 家</small>}"))
+writeFileSync(marketViewFile,marketWithTimeline.replace('<LeadTimelineControls hideOrder','<LeadTimelineControls snapshotReady={data.revision > 0} hideOrder'))
