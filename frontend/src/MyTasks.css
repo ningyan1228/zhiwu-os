@@ -10,3 +10,20 @@
 /* Compact task workspace: only the task list scrolls on desktop. */
 .my-tasks .mt-header-actions{display:flex;gap:8px}.my-tasks .mt-header-actions button{display:flex;align-items:center;gap:7px;padding:9px 13px;border:1px solid var(--ui-line);border-radius:10px;background:var(--ui-surface);color:var(--ui-text);font-size:13px}.my-tasks .mt-hero p{display:none}.my-tasks .mt-hero{padding:0!important;margin:0!important;min-height:56px;background:none}.my-tasks .mt-hero:after{display:none}.my-tasks .mt-hero h1{font-size:26px!important;margin:5px 0 0}.my-tasks .mt-eyebrow{font-size:12px}.my-tasks .mt-more{max-height:85dvh;overflow:auto}.my-tasks .mt-more>header{display:flex;align-items:center;justify-content:space-between}.my-tasks .mt-more .trade-footnote{font-size:13px;line-height:1.8}.my-tasks .mt-projects b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.my-tasks .mt-projects button{min-width:0}.my-tasks .mt-task-body>p{font-size:14px}.my-tasks .mt-task-body>small{font-size:12px}
 @media(min-width:1000px){.page.my-tasks{height:calc(100dvh - 174px);min-height:480px;box-sizing:border-box;padding:12px 30px 18px!important;display:flex;flex-direction:column;gap:14px;overflow:hidden;margin:0!important}.my-tasks .mt-layout{flex:1;min-height:0;align-items:stretch;gap:20px}.my-tasks .mt-main{display:flex;min-height:0}.my-tasks .mt-task-paper{display:flex;flex-direction:column;width:100%;min-height:0;padding:18px 22px}.my-tasks .mt-task-scroll{flex:1;overflow:auto;min-height:0;padding-right:6px;scrollbar-width:thin}.my-tasks .mt-toolbar{margin-bottom:6px;flex-shrink:0}.my-tasks .mt-panel-title{margin-bottom:14px;flex-shrink:0}.my-tasks .mt-task{padding:11px 0}.my-tasks .mt-group{margin-top:12px}.my-tasks .mt-side{grid-template-rows:auto minmax(0,1fr);gap:16px;min-height:0}.my-tasks .mt-projects{padding:18px 20px}.my-tasks .mt-projects>div:last-of-type{gap:12px}.my-tasks .mt-calendar{display:flex;flex-direction:column;min-height:0;padding:18px 20px}.my-tasks .mt-week{flex-shrink:0}.my-tasks .mt-week button{padding:8px 2px;gap:4px}.my-tasks .mt-week-nav{margin-bottom:8px}.my-tasks .mt-agenda{overflow:auto;min-height:0;margin-top:12px;padding:14px;scrollbar-width:thin}.my-tasks .mt-agenda>button{padding:9px 0!important}.my-tasks .mt-empty{padding:4px 0}.my-tasks .mt-panel-title h2{font-size:18px}}
+
+/* Keep the action column clear of both classic and overlay scrollbars. */
+.followup-board .mt-task-scroll {
+  min-inline-size: 0;
+  scrollbar-gutter: stable;
+}
+.followup-board .mt-task-scroll .mt-task {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) max-content;
+  align-items: start;
+  padding-inline-end: 18px;
+}
+.followup-board .mt-task .mt-due {
+  white-space: nowrap;
+  justify-self: end;
+}
