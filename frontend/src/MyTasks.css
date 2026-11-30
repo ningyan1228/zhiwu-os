@@ -27,3 +27,10 @@
   white-space: nowrap;
   justify-self: end;
 }
+.daily-task-list { margin:12px 24px; padding:18px; border-radius:16px;background:var(--ui-surface);color:var(--ui-text) }
+.daily-task-list header,.daily-task-list article { display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:7px 0 }
+.daily-task-list header,.daily-task-list article>button:first-child { margin-inline-end:auto }
+.daily-task-list article { border-top:1px solid var(--ui-line) }
+.followup-reason { font-size:12px;color:var(--ui-muted);margin:6px 0 }
+.followup-reason span { color:var(--mt-accent) }
+.my-tasks .mt-toolbar { flex-wrap:wrap }

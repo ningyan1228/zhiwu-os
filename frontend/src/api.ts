@@ -160,6 +160,7 @@ export const api = {
     return request<Task[]>(`/api/tasks${params.size ? `?${params}` : ''}`).then(rows => rows.map(asTask))
   },
   createTask: (payload: Omit<Task, 'id' | 'created_at' | 'completed_at'>) => request<Task>('/api/tasks', { method: 'POST', body: JSON.stringify(payload) }).then(asTask),
+  removeTask: (id:string) => request('/api/tasks/'+id,{method:'DELETE'}),
   updateTaskStatus: (id: string, status: Task['status']) => request<Task>(`/api/tasks/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) }).then(asTask),
   productKeywords: (productId?: string) => request<ProductKeyword[]>(`/api/keywords${productId ? `?product_id=${encodeURIComponent(productId)}` : ''}`),
   createProductKeyword: (payload: Omit<ProductKeyword, 'id' | 'created_at' | 'updated_at'>) => request<ProductKeyword>('/api/keywords', { method: 'POST', body: JSON.stringify(payload) }),
