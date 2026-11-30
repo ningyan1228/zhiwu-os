@@ -1,3 +1,4 @@
+import { ArticleDocuments, IndustryDocumentsProvider } from './IndustryDocuments'
 import { useEffect, useState, type ReactNode, createContext, useContext } from 'react'
 import { supabase } from './knowledge-generated/lib/supabase'
 
@@ -24,7 +25,7 @@ export function EditorialProvider({children}:{children:ReactNode}) {
     void load().catch(()=>{if(active)setError('编辑内容读取失败')})
     return ()=>{active=false}
   },[attempt])
-  return <Context.Provider value={{owner,rows,saved:(key,copy)=>setRows(old=>({...old,[key]:copy}))}}>{error&&<button onClick={()=>retry(n=>n+1)}>{error} · 重试</button>}{children}</Context.Provider>
+  return <Context.Provider value={{owner,rows,saved:(key,copy)=>setRows(old=>({...old,[key]:copy}))}}>{error&&<button onClick={()=>retry(n=>n+1)}>{error} · 重试</button>}<IndustryDocumentsProvider owner={owner}>{children}</IndustryDocumentsProvider></Context.Provider>
 }
 
 function editorialKey(id:string) { return id==='trade-gov-export-basics'?'1f018f77-e4ea-46ce-a58e-3cf4822de280':id==='ifa-fertilizer'?'e46acd64-a42c-4657-83cd-45eb91a41129':id }
@@ -68,7 +69,7 @@ export function EditorialCopy({id,title,summary,preview,creating=false,onDone}:{
   const [draft,edit]=useState<Copy|null>(creating?{title,summary}:null)
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
-  if(!draft)return <><div className="editorial-title"><h2>{value.title}</h2><button disabled={!context.owner} onClick={()=>{edit({...value});setError('')}} aria-label={`编辑情报：${value.title}`}>编辑</button></div><p style={{whiteSpace:'pre-wrap'}}>{context.rows[key] || !preview ? value.summary : <><span className="editorial-full-summary">{value.summary}</span><span className="editorial-brief-summary">{preview}</span></>}</p></>
+  if(!draft)return <><div className="editorial-title"><h2>{value.title}</h2><button disabled={!context.owner} onClick={()=>{edit({...value});setError('')}} aria-label={`编辑情报：${value.title}`}>编辑</button></div><p style={{whiteSpace:'pre-wrap'}}>{context.rows[key] || !preview ? value.summary : <><span className="editorial-full-summary">{value.summary}</span><span className="editorial-brief-summary">{preview}</span></>}</p><ArticleDocuments articleId={key}/></>
   return <form className="editorial-form" style={{display:'grid',gap:10}} onSubmit={async e=>{
     e.preventDefault()
     if(!supabase||busy)return
