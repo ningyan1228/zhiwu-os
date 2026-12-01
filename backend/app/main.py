@@ -556,8 +556,17 @@ class ImportApplyIn(BaseModel):
 async def supabase(path: str, token: str, method: str = "GET", payload: dict[str, Any] | None = None) -> Any:
     cfg = settings()
     headers = {"apikey": cfg.supabase_anon_key, "Authorization": token, "Content-Type": "application/json", "Prefer": "return=representation"}
-    async with httpx.AsyncClient(timeout=15) as client:
-        response = await client.request(method, f"{cfg.supabase_url}/rest/v1/{path}", headers=headers, json=payload)
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            response = await client.request(method, f"{cfg.supabase_url}/rest/v1/{path}", headers=headers, json=payload)
+    except httpx.TimeoutException:
+        is_read = method in ("GET", "HEAD") or path == "rpc/followup_reminder_snapshot"
+        detail = "数据库读取超时，请稍后重新读取；客户数量暂时未知，不表示记录已删除。" if is_read else "数据库响应超时，未确认保存结果。请先刷新核对，避免重复新增。"
+        raise HTTPException(504, detail) from None
+    except httpx.RequestError:
+        is_read = method in ("GET", "HEAD") or path == "rpc/followup_reminder_snapshot"
+        detail = "数据库暂时无法连接，请稍后重新读取。" if is_read else "数据库连接中断，未确认保存结果。请先刷新核对，避免重复新增。"
+        raise HTTPException(503, detail) from None
     if response.status_code >= 400:
         try:
             detail = response.json()

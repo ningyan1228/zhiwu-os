@@ -1,3 +1,4 @@
+import { archiveObject, archivePackage } from './archiveResponse'
 import { useEffect, useState } from 'react'
 import { connectKnowledge } from './KnowledgeSession'
 import { supabase } from './knowledge-generated/lib/supabase'
@@ -25,13 +26,13 @@ async function loadArchive(){
   await connectKnowledge()
   const {data}=await supabase!.auth.getSession(),uid=data.session?.user.id
   if(!uid)throw Error('请重新登录工作站。')
-  const versions=await followupRequest<FollowupVersions>(uid,'/versions')
+  const versions=archiveObject(await followupRequest<FollowupVersions>(uid,'/versions'), '档案版本列表')
   if(!versions.current_id)throw Error('尚无完整档案版本。')
-  const snapshot=await followupRequest<Row>(uid,`/versions/${versions.current_id}`)
-  if(!snapshot.package)throw Error('当前台账没有配套的全量数据包。')
-  const raw=await verifyArchive(snapshot.package.source_base64,snapshot.package.content_hash)
+  const snapshot=archiveObject(await followupRequest<Row>(uid,`/versions/${versions.current_id}`), '完整档案响应')
+  const pack=archivePackage(snapshot)
+  const raw=await verifyArchive(pack.source_base64,pack.content_hash)
   const archive=JSON.parse(new TextDecoder().decode(raw).replace(/^\uFEFF/,''))
-  if(archive.dataset_id!=='neon-lion-all-customer-archive'||!Array.isArray(archive.customers))throw Error('当前数据包格式尚未支持。')
+  if(!archive || archive.dataset_id!=='neon-lion-all-customer-archive'||!Array.isArray(archive.customers))throw Error('当前数据包格式尚未支持。')
   if(key!==sessionStorage.getItem('zhiwu-access-token'))throw Error('账号已变化，请刷新。')
   return {data:archive,snapshot}
  })().catch(e=>{pending=null;throw e})
@@ -50,7 +51,7 @@ async function download(snapshot:Row,kind:'md'|'json'){
 }
 export function ArchivePanel({view,customers,openCustomer,customer}:{view:string;customers:Customer[];openCustomer?:(c:Customer)=>void;customer?:Customer}){
  const {archive,error,retry}=useArchive(),[query,setQuery]=useState(''),[downloadError,setDownloadError]=useState('')
- if(error)return <section className="full-archive"><p role="alert">完整档案：{error}</p><button onClick={retry}>重新读取档案</button></section>
+ if(error)return <section className="full-archive"><p role="alert">完整档案：{error}</p><p>历史档案暂时无法读取；下方实时 CRM 独立加载，不会用旧快照覆盖当前客户记录。</p><button onClick={retry}>重新读取档案</button></section>
  if(!archive)return <p className="full-archive" role="status">正在核对完整档案版本…</p>
  const {data,snapshot}=archive,cid=customer?sourceId(customer):undefined
  if(customer&&!cid)return null

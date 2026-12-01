@@ -93,7 +93,25 @@ function App() {
   const [dashboardRefresh,setDashboardRefresh]=useState(0)
   const [reminderData,setReminderData]=useState<ReminderSnapshot|null>(null)
   const [reminderError,setReminderError]=useState('')
-  const loadReminders=async()=>{setReminderError('');try{const data=await api.reminders();setReminderData(data);setCustomers(data.customers);setFollowupRows(data.followups)}catch(e){setReminderError(e instanceof Error?e.message:'读取失败')}}
+  const [crmLoaded,setCrmLoaded]=useState(false)
+  const [crmLoading,setCrmLoading]=useState(false)
+  const [crmError,setCrmError]=useState('')
+  const loadReminders=async()=>{
+    setReminderError('');setCrmError('');setCrmLoading(true)
+    try {
+      const data=await api.reminders()
+      if(!data||!Array.isArray(data.customers)||!Array.isArray(data.followups))throw Error('客户提醒返回不完整。')
+      setReminderData(data);setCustomers(data.customers);setFollowupRows(data.followups);setCrmLoaded(true)
+    } catch(e) {
+      setReminderError(e instanceof Error?e.message:'读取失败')
+      try {
+        const [customerRows,followups]=await Promise.all([api.customers(),api.followups()])
+        if(!Array.isArray(customerRows)||!Array.isArray(followups))throw Error('实时 CRM 返回不完整。')
+        setCustomers(customerRows);setFollowupRows(followups);setCrmLoaded(true)
+        setCrmError('提醒汇总暂不可用，已加载实时客户及跟进记录。')
+      } catch(reason) {setCrmError(reason instanceof Error?reason.message:'实时客户读取失败，请重试。')}
+    } finally {setCrmLoading(false)}
+  }
   const sharedReminderRows=useMemo(()=>reminderData?reminderRows(reminderData):[],[reminderData])
   useEffect(()=>{if(authenticated)void loadReminders()},[authenticated,dashboardRefresh])
   const [tradeCommitments, setTradeCommitments] = useState<TradeCommitment[]>([])
@@ -427,7 +445,8 @@ function App() {
       {view==='suppliers'&&<div>{['supplier_contacts','supplier_products','supplier_followups','supplier_project_links','supplier_rfqs'].map(resource=><OnlineRecords key={resource} resource={resource} customers={customers} suppliers={suppliers} changed={async()=>{setSupplierLinks(await api.supplierProjectLinks());setSupplierRfqs(await api.supplierRfqs())}}/>)}</div>}
       {['crm','quotes','calendar','commitments','mail','products','relationships','projects','imports'].includes(view)&&<ArchivePanel view={view} customers={customers} openCustomer={setSelected}/>}
       {view==='knowledge'&&location.hash.startsWith('#inquiries')&&<ArchivePanel view="inquiries" customers={customers} openCustomer={setSelected}/>}
-      {view === 'crm' && <MemoryCRM actions={<><ArchivedCustomers/><OnlineRecords resource="followups" customers={customers} changed={async()=>setFollowupRows(await api.followups())}/></>} customers={customers} projects={projects} products={products} followups={followupRows} emails={emails} open={setSelected} create={() => setModal('customer')} addFollowup={customer => { setSelected(customer); setModal('followup') }} />}
+      {view === 'crm' && (crmLoading || crmError || !crmLoaded) && <section className="full-archive" aria-label="实时 CRM 读取状态"><p role={crmError?'alert':'status'}>{crmLoading ? '正在读取实时客户与跟进记录…' : crmError || '客户尚未读取完成。'}{!crmLoaded ? ' 尚未取得客户数量，不代表 0 家或数据丢失。' : ' 已保留最近成功读取的客户记录。'}</p><button disabled={crmLoading} onClick={()=>void loadReminders()}>重新读取实时客户</button></section>}
+      {view === 'crm' && crmLoaded && <MemoryCRM actions={<><ArchivedCustomers/><OnlineRecords resource="followups" customers={customers} changed={async()=>setFollowupRows(await api.followups())}/></>} customers={customers} projects={projects} products={products} followups={followupRows} emails={emails} open={setSelected} create={() => setModal('customer')} addFollowup={customer => { setSelected(customer); setModal('followup') }} />}
       {view === 'business-map' && <Suspense fallback={<p className="page">正在打开客户地图…</p>}><CustomerFootprints customers={customers} followups={followupRows} openCustomer={setSelected} refresh={loadReminders} tools={<><details><summary>记录客户沟通</summary><OnlineRecords resource="followups" customers={customers} changed={async()=>setFollowupRows(await api.followups())}/></details><details><summary>业务明细与证据</summary><BusinessMap customers={customers} products={products} projects={projects} followups={followupRows} emails={emails} tasks={tasks} timelineEvents={timelineEvents} openCustomer={setSelected} openEmail={openEmail} openProject={setSelectedProject}/></details></>}/></Suspense>}
       {view === 'commitments' && <TradeCommitmentLedger commitments={tradeCommitments} customers={customers} projects={projects} products={products} create={async payload => { const created = await api.createTradeCommitment(payload); setTradeCommitments(current => [created, ...current]) }} update={async (id, payload) => { const updated = await api.updateTradeCommitment(id, payload); setTradeCommitments(current => current.map(item => item.id === id ? updated : item)) }} />}
       {['crm','business-map','projects','mail','products'].includes(view)&&<details className="audit-provenance"><summary>统计口径与数据来源</summary><p>{({crm:'来源：工作站 CRM。单位：客户记录；按当前账号可见范围及页面搜索筛选。', 'business-map':'来源：工作站 CRM；按客户记录展示，与公开客户开发库分开。',projects:'来源：项目记录。单位：商机；同一客户可有多个商机，不能与客户数直接比较。',tasks:'来源：CRM、邮件及已保存任务。报价与样品按客户阶段统计；待处理邮件包含 unread、linked、followup_created；新线索为未关联客户的 new_lead 邮件。它们不是今天必须完成的任务数。',mail:'来源：邮件中心。单位：封；按页面状态筛选，不等于客户数或跟进任务数。',products:'来源：工作站产品画像。单位：画像记录；与技术资料页的产品类别数不同。'} as Record<string,string>)[view]}</p></details>}

@@ -117,3 +117,6 @@ writeFileSync(timelineFile, timelineSource
   .replace('{counts.today}<small> 家</small>',"{snapshotReady ? counts.today : '—'}{snapshotReady && <small> 家</small>}")
   .replace('{counts.last7}<small> 家</small>',"{snapshotReady ? counts.last7 : '—'}{snapshotReady && <small> 家</small>}"))
 writeFileSync(marketViewFile,marketWithTimeline.replace('<LeadTimelineControls hideOrder','<LeadTimelineControls snapshotReady={data.revision > 0} hideOrder'))
+
+// Reject truncated/null private responses instead of treating them as valid snapshots.
+writeFileSync(join(target,'lib/followupApi.ts'),readFileSync(resolve('src/knowledge-overrides/followupApi.ts'),'utf8').replace("'../knowledge-generated/lib/supabase'", "'./supabase'"))
