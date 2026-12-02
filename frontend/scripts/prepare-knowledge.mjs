@@ -120,3 +120,33 @@ writeFileSync(marketViewFile,marketWithTimeline.replace('<LeadTimelineControls h
 
 // Reject truncated/null private responses instead of treating them as valid snapshots.
 writeFileSync(join(target,'lib/followupApi.ts'),readFileSync(resolve('src/knowledge-overrides/followupApi.ts'),'utf8').replace("'../knowledge-generated/lib/supabase'", "'./supabase'"))
+
+// The results dashboard refreshes the published customer catalog and both record sources.
+const resultsFile = join(target,'features/market/OutreachResults.tsx')
+cpSync(resolve('src/knowledge-overrides/OutreachResults.tsx.template'), resultsFile)
+cpSync(resolve('src/knowledge-overrides/OutreachDashboard.css'), join(target,'features/market/OutreachDashboard.css'))
+const resultsMarket = readFileSync(marketViewFile,'utf8')
+const originalResultsProps = 'leads={data.leads} ledger={ledger} work={work}'
+if (!resultsMarket.includes('<OutreachResults') || !resultsMarket.includes(originalResultsProps)) throw new Error('Review the outreach results route adapter')
+writeFileSync(marketViewFile, resultsMarket
+  .replace(originalResultsProps, 'data={data} ledger={ledger} work={work}')
+  .replace('  const tab = marketTabForRoute(currentRoute[1], preferredView)', '  const tab = marketTabForRoute(currentRoute[1], preferredView)\n  useEffect(() => { if (tab === "results") void data.refresh() }, [tab])')
+  .replace('    <header className="page-heading market-heading">', '    {tab !== "results" && <header className="page-heading market-heading">')
+  .replace('<MarketConnectionStatus ledger={ledger} work={work} />}</header>', '<MarketConnectionStatus ledger={ledger} work={work} />}</header>}'))
+const refreshSource = readFileSync(publicData,'utf8')
+if (!refreshSource.includes('if (active.current) return') || !refreshSource.includes('setMessage(`已刷新 · ${time}`)')) throw new Error('Review customer catalog refresh contract')
+writeFileSync(publicData, refreshSource
+  .replace('if (active.current) return', 'if (active.current) return false')
+  .replace('        return\n', '        return false\n')
+  .replace('      setMessage(`已刷新 · ${time}`)', '      setMessage(`已刷新 · ${time}`)\n      return true')
+  .replace('    } finally { clearTimeout(timer);', '      return false\n    } finally { clearTimeout(timer);'))
+const ledgerFile = join(target,'features/market/useOutreachLedger.ts')
+const ledgerSource = readFileSync(ledgerFile,'utf8')
+const ledgerStart = ledgerSource.indexOf('  const refresh =')
+const ledgerEnd = ledgerSource.indexOf('  useEffect(', ledgerStart)
+if (ledgerStart < 0 || ledgerEnd < ledgerStart) throw new Error('Review the outreach ledger refresh contract')
+const recordRefresh = ledgerSource.slice(ledgerStart, ledgerEnd)
+  .replace(/^( +)return$/gm, '$1return false')
+  .replace("setState({ status: 'ready', sends, error: null })", "setState({ status: 'ready', sends, error: null })\n      return true")
+  .replace("error.message : '无法读取共享发送记录' })", "error.message : '无法读取共享发送记录' })\n      return false")
+writeFileSync(ledgerFile, ledgerSource.slice(0, ledgerStart)+recordRefresh+ledgerSource.slice(ledgerEnd))

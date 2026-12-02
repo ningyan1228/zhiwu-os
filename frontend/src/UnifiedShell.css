@@ -26,9 +26,20 @@
 .login-page .login-intro {
   color: #f5f2eb;
   background:
-    radial-gradient(ellipse at 10% 2%, #38536b 0%, transparent 58%),
-    radial-gradient(ellipse at 95% 84%, #26364d 0%, transparent 53%),
-    linear-gradient(150deg, #22364d, #101b2c 76%);
+    linear-gradient(180deg, #101b2c25 0%, #101b2c08 32%, #0e1929dd 68%, #0e1929 100%),
+    url('./assets/workspace-glass.webp') center 28% / cover no-repeat,
+    #16283d;
+}
+@media (min-width: 761px) {
+  .login-page .login-intro {
+    display: grid;
+    grid-template-rows: auto minmax(min-content, 1fr) auto;
+    row-gap: 24px;
+  }
+  .login-page .login-intro-copy {
+    align-self: end;
+    margin-bottom: clamp(16px, 7vh, 96px);
+  }
 }
 .login-page .login-intro h1 {
   color: #f9f7f0 !important;
