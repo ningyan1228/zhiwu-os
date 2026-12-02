@@ -31,3 +31,76 @@
 .task-compose-fields :is(input,select,textarea) { width:100%; min-width:0; max-width:100%; box-sizing:border-box; font:inherit }
 .task-compose-fields summary { cursor:pointer; padding:8px 0 }
 @media(max-width:520px){.task-compose-extra{grid-template-columns:minmax(0,1fr)}}
+
+.app-shell .industry-brief-layer {
+  padding: 14px;
+  background: #14274442 !important;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+.industry-brief-panel {
+  --brief-row: color-mix(in srgb, var(--ui-surface) 82%, var(--ui-soft));
+  --brief-edge: color-mix(in srgb, var(--ui-line) 86%, var(--ui-accent));
+  --brief-active: var(--ui-tint);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(580px, 100%);
+  max-height: min(720px, calc(100dvh - 28px));
+  overflow: hidden;
+  color: var(--ui-text);
+  background: color-mix(in srgb, var(--ui-surface) 92%, var(--ui-tint));
+  border: 1px solid var(--glass-edge);
+  border-radius: 22px;
+  box-shadow: inset 0 1px 0 var(--glass-inset), 0 18px 64px #10223e35;
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .industry-brief-panel {
+    background: linear-gradient(145deg,
+      color-mix(in srgb, var(--ui-surface) 97%, transparent),
+      color-mix(in srgb, var(--ui-surface) 89%, transparent));
+    -webkit-backdrop-filter: blur(28px) saturate(1.2);
+    backdrop-filter: blur(28px) saturate(1.2);
+  }
+}
+.industry-brief-head, .industry-brief-footer {
+  display: flex;
+  align-items: center;
+  padding: 12px 20px;
+}
+.industry-brief-head { justify-content: space-between; gap: 12px; padding-bottom: 8px; }
+.industry-brief-head h2 { margin: 0; font-size: 19px; }
+.industry-brief-body { overflow-y: auto; min-height: 0; padding: 4px 20px 0; overscroll-behavior: contain; }
+.industry-brief-body > p { margin: 10px 0; color: var(--ui-muted); }
+.industry-brief-footer { justify-content: flex-end; padding-top: 8px; }
+.industry-brief-panel :is(.industry-brief-close, .industry-brief-all) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  background: transparent;
+  color: var(--ui-accent);
+  border: 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.industry-brief-panel .industry-brief-close {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--ui-text);
+  background: var(--ui-soft);
+}
+.industry-brief-panel :is(.industry-brief-close, .industry-brief-all):hover { background: var(--ui-tint); }
+.industry-brief-panel :is(.industry-brief-close, .industry-brief-all):focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-transparency: reduce) {
+  .app-shell .industry-brief-layer, .industry-brief-panel { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .industry-brief-panel { background: var(--ui-surface); }
+}

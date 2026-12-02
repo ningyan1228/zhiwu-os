@@ -413,7 +413,26 @@ function App() {
   }
   if (!authenticated) return <Login onAuthenticated={() => setAuthenticated(true)} />
   return <div className={`app-shell${sidebarCompact?' sidebar-compact':''}`}>
-    {industryBrief && <Modal title="行业情报" close={()=>setIndustryBrief(false)}><div style={{overflowY:'auto',maxHeight:'70dvh'}} ><KnowledgeBoundary><Suspense fallback={<p>正在读取行业情报…</p>}><KnowledgeWorkspace theme={theme} brief/></Suspense></KnowledgeBoundary></div><button className="text-button" onClick={()=>{setIndustryBrief(false);openKnowledge('intelligence')}}>查看全部情报 →</button></Modal>}    <aside className={`sidebar ${sidebar ? 'is-open' : ''}`} onClickCapture={e=>{if(sidebarCompact&&(e.target as HTMLElement).closest('summary'))setSidebarCompact(false)}}>
+    {industryBrief && <div className="modal-layer industry-brief-layer">
+      <section className="industry-brief-panel" role="dialog" aria-modal="true" aria-labelledby="industry-brief-title"
+        onKeyDown={event => { if (event.key === 'Escape' && !event.defaultPrevented) setIndustryBrief(false) }}>
+        <div className="industry-brief-head">
+          <h2 id="industry-brief-title">行业情报</h2>
+          <button type="button" className="industry-brief-close" aria-label="关闭行业情报" onClick={() => setIndustryBrief(false)}><X size={17}/></button>
+        </div>
+        <div className="industry-brief-body">
+          <KnowledgeBoundary><Suspense fallback={<p role="status">正在读取行业情报…</p>}>
+            <KnowledgeWorkspace theme={theme} brief/>
+          </Suspense></KnowledgeBoundary>
+        </div>
+        <div className="industry-brief-footer">
+          <button type="button" className="industry-brief-all" onClick={() => { setIndustryBrief(false); openKnowledge('intelligence') }}>
+            查看全部情报 <ArrowUpRight size={15}/>
+          </button>
+        </div>
+      </section>
+    </div>}
+    <aside className={`sidebar ${sidebar ? 'is-open' : ''}`} onClickCapture={e=>{if(sidebarCompact&&(e.target as HTMLElement).closest('summary'))setSidebarCompact(false)}}>
       <div className="brand"><div className="brand-mark"><img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="干就是学工作站"/></div><div><strong>干就是学</strong><span>工作站</span></div><button className="mobile-close" onClick={() => setSidebar(false)}><X size={18}/></button></div>
       <nav className="unified-nav">
         <button className={['dashboard','tasks','calendar'].includes(view)?'active':''} title="今日工作" onClick={()=>openView('dashboard')}><Grid2X2 size={18}/><span>今日工作</span></button>
