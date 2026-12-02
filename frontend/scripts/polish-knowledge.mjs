@@ -34,7 +34,7 @@ export function polishKnowledge(root) {
     s=s.replaceAll('{row.customer_name}', "{row.customer_name?.trim() || `未提供姓名${row.country ? `（${row.country}）` : ''}`}")
     s=s.replaceAll('{r.customer_name}', "{r.customer_name?.trim() || `未提供姓名${r.country ? `（${r.country}）` : ''}`}")
     s=s.replace(`<button className="primary-button" disabled={busy} onClick={()=>void update()}>{busy?'保存中…':row.status==='sent'?'更正为待发送':'确认已实际发送'}</button>`, `<label>回复状态<select aria-label="回复状态" disabled={busy} value={row.status} onChange={e=>void update(e.target.value as Inquiry['status'])}><option value="pending">待发送回复</option><option value="sent">回复已发送</option><option value="replied">客户已回信</option><option value="closed">已关闭</option></select></label>`)
-    s=s.replace('<p className="inquiries-guidance">', '<NewInquiry onSaved={()=>setRevision(v=>v+1)}/><p className="inquiries-guidance">')
+    s=s.replace('<p className="inquiries-guidance">回复在原邮件线程里发，保留原主题，抄送薛哥（Peter）。</p>', '<NewInquiry onSaved={()=>setRevision(v=>v+1)}/>')
     // Keep the chosen value separate from persisted state; saving is explicit.
     s=s.replace('  const mounted=useRef(true)', "  const [draftStatus,setDraftStatus]=useState<Inquiry['status']|null>(null)\n  useEffect(()=>{setDraftStatus(null)},[row?.id,row?.version])\n  const mounted=useRef(true)")
     s=s.replace(/    if\(!window\.confirm\([^\n]+\)\)return\n/, '')
