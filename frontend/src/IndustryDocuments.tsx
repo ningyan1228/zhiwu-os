@@ -24,7 +24,7 @@ export function IndustryDocumentsProvider({owner,children}:{owner:string;childre
   const route=documentRoute(hash)
   return <Context.Provider value={{owner,ids,ready,changed:(id,has)=>setIds(old=>{const next=new Set(old);if(has)next.add(id);else next.delete(id);return next})}}>
     {error&&<p role="alert">{error} <button onClick={()=>retry(n=>n+1)}>重试</button></p>}
-    {route ? <section className="industry-document-page"><button className="text-button" onClick={()=>{location.hash='intelligence'}}>返回行业情报</button><h1>情报文档</h1><p className="muted">私有情报参考资料，不进入客户库或开发成果。</p>{owner?<DocumentPanel key={`${owner}:${route.articleId}`} articleId={route.articleId} selectedId={route.documentId}/>:<p role="alert">请先登录后查看文档。</p>}</section> : children}
+    {route ? <section className="industry-document-page"><button className="text-button" onClick={()=>{location.hash='intelligence'}}>返回行业情报</button><h1>情报文档</h1><p className="muted">情报参考文档按账号权限访问，不进入客户库或开发成果。</p>{owner?<DocumentPanel key={`${owner}:${route.articleId}`} articleId={route.articleId} selectedId={route.documentId}/>:<p role="alert">请先登录后查看文档。</p>}</section> : children}
   </Context.Provider>
 }
 export function ArticleDocuments({articleId}:{articleId:string}) {
