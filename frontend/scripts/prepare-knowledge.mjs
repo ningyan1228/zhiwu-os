@@ -50,6 +50,18 @@ text=text.replace(/useEffect\(\(\) => \{ document.documentElement.dataset.theme 
 const start=text.indexOf('    <aside '), end=text.indexOf('      {!hasSupabaseConfig',start)
 if(start<0||end<0) throw new Error('Knowledge shell changed; review adapter before updating revision')
 text=text.slice(0,start)+'    <main className="main-area">\n'+text.slice(end)
+const studioStart = text.indexOf('function Studio(')
+const studioEnd = text.indexOf('function SettingsPage(', studioStart)
+if (studioStart < 0 || studioEnd < 0) throw new Error('Knowledge studio layout changed')
+const studio = text.slice(studioStart, studioEnd)
+const studioFormEnd = '</section></div></> }'
+const studioSaveNotice = "setMessage('草稿已保存到你的私人资料库，状态为“待复核”，不会自动发布。')"
+if (!studio.includes(studioFormEnd) || !studio.includes(studioSaveNotice)) throw new Error('Knowledge studio save form changed')
+const studioWithEditing = studio
+  .replace("const [topic, setTopic] = useState('')", "const [topic, setTopic] = useState('')\n  const [draftRevision, setDraftRevision] = useState(0)")
+  .replace(studioSaveNotice, `${studioSaveNotice}; setDraftRevision(value => value + 1)`)
+  .replace(studioFormEnd, '</section></div><StudioDrafts productKey={product.id} refreshKey={draftRevision}/></> }')
+text = "import { StudioDrafts } from '@/StudioDrafts'\n" + text.slice(0, studioStart) + studioWithEditing + text.slice(studioEnd)
 writeFileSync(app,text)
 polishKnowledge(target)
 cpSync(resolve('src/knowledge-overrides/customerFollowup.ts'),join(target,'lib/customerFollowup.ts'))
