@@ -1,3 +1,4 @@
+import { customerIdentity } from './customerIdentity'
 import { followupAssessment, customerPlan, latestManualFollowup, effectiveFollowupDate, reminderToday } from './followupModel'
 import { useState, type ReactNode } from 'react'
 import type { Customer, Project, Product, Followup, MailEmail } from './types'
@@ -41,7 +42,7 @@ export function MemorySummary({ customer, projects, products, followups }: Summa
 
   return <section className="customer-memory-summary" aria-label="客户中文速记">
     <dl>
-      <div><dt>关注什么产品</dt><dd>{readable(customer.product_interest)}</dd></div>
+      <div><dt>关注什么产品</dt><dd>{customerIdentity(customer).product}</dd></div>
       <div><dt>用在哪</dt><dd>{readable(customer.application)}</dd></div>
       <div><dt>最近记录</dt><dd>{progress}<small>{validDate ? date.slice(0, 10) : '记录日期待补充'} · {latest ? '客户跟进记录' : '客户档案'}</small></dd></div>
       <div><dt>下一步计划</dt><dd>{brief(nextAction, 180)}<small>{customerPlan(customer,followups).source}</small>{followupAssessment(customer,followups).dateReview&&<small>跟进日期待核：旧日期后已有人工沟通，请重新核对安排。</small>}<small>跟进日期：{effectiveFollowupDate(customer) || '未设置或已关闭'}</small></dd></div>
@@ -85,7 +86,7 @@ export function MemoryCRM({ customers, projects, products, followups, emails, op
     const nextB = effectiveFollowupDate(b) || '9999-12-31'
     return nextA.localeCompare(nextB) || (recentA || '0000-00-00').localeCompare(recentB || '0000-00-00')
   }
-  const visible = customers.filter(customer => filter==='all'||customerSchedule(customer,followups).tone===filter).filter(customer => `${preferences[customer.id]?.alias || ''} ${defaultMemoryName(customer, emails)} ${customer.company_name} ${countryName(customer.country)} ${customer.contact_person} ${readable(customer.product_interest)} ${readable(customer.application)} ${projects.filter(item => item.customer_id === customer.id).map(item => `${item.product_code || ''} ${readable(item.application)} ${item.project_name}`).join(' ')}`.toLowerCase().includes(query.toLowerCase())).sort(compare)
+  const visible = customers.filter(customer => filter==='all'||customerSchedule(customer,followups).tone===filter).filter(customer => `${preferences[customer.id]?.alias || ''} ${defaultMemoryName(customer, emails)} ${customerIdentity(customer).label} ${countryName(customer.country)} ${customer.contact_person} ${readable(customer.product_interest)} ${readable(customer.application)} ${projects.filter(item => item.customer_id === customer.id).map(item => `${item.product_code || ''} ${readable(item.application)} ${item.project_name}`).join(' ')}`.toLowerCase().includes(query.toLowerCase())).sort(compare)
   const totalPages = Math.max(1, Math.ceil(visible.length / pageSize))
   const currentPage = Math.min(page, totalPages)
   const pageCustomers = visible.slice((currentPage - 1) * pageSize, currentPage * pageSize)
@@ -103,7 +104,7 @@ export function MemoryCRM({ customers, projects, products, followups, emails, op
       const memoryName=pref?.alias||defaultMemoryName(customer,emails)
       const nextAction=customerPlan(customer,followups).text
       return <article className="crm-client-row" key={customer.id}>
-        <div className="crm-identity"><button className="crm-pin" aria-pressed={!!pref?.pinned} aria-label={`${pref?.pinned?'取消置顶':'置顶'} ${customer.company_name}`} onClick={()=>save(customer.id,pref?.alias||'',!pref?.pinned)}>{pref?.pinned?'★':'☆'}</button><div><button className="crm-company" onClick={()=>open(customer)}>{customer.company_name||'未填写公司'}</button><p>{memoryName}</p></div></div>
+        <div className="crm-identity"><button className="crm-pin" aria-pressed={!!pref?.pinned} aria-label={`${pref?.pinned?'取消置顶':'置顶'} ${customer.company_name}`} onClick={()=>save(customer.id,pref?.alias||'',!pref?.pinned)}>{pref?.pinned?'★':'☆'}</button><div><button className="crm-company" onClick={()=>open(customer)}>{customerIdentity(customer).label}</button><p>{memoryName}</p></div></div>
         <div className="crm-product"><span className="crm-stage">{chineseStage[customer.customer_stage]||customer.customer_stage}</span><p title={readable(customer.product_interest)}>{readable(customer.product_interest)}</p></div>
         <div className="crm-next"><p title={nextAction}>{nextAction||'尚未安排下一步'}</p>{latest&&<span>最近沟通 · {latest.date.slice(0,10)}</span>}</div>
         <div className={`crm-due ${schedule.tone}`}><time>{effectiveFollowupDate(customer)||'未排期'}</time><span>{schedule.tone==='overdue'?schedule.text.split(' · ')[0]:schedule.tone==='today'?'今天跟进':schedule.tone==='unset'?'等待安排':schedule.text.split(' · ')[0]}</span></div>

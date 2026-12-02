@@ -20,3 +20,4 @@
  background:var(--glass-inset);
  border-top-color:var(--ui-line);
 }
+.gv-task-meta,.gv-task-link{display:block;line-height:1.45}.gv-task-link{margin-top:8px;color:var(--ui-accent);font-weight:550}.gv-task p{white-space:normal;overflow-wrap:anywhere}.gv-task b{overflow-wrap:anywhere}

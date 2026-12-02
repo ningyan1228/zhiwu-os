@@ -186,5 +186,34 @@ export function applyDatabaseCopy(root) {
   }
 }
 
+export function applyInquiryIdentity(root) {
+  function edit(file, transform) {
+    const path = join(root, file)
+    const before = readFileSync(path, 'utf8')
+    const after = transform(before)
+    if (before === after) throw new Error(`Inquiry identity adapter did not match ${file}`)
+    writeFileSync(path, after)
+  }
+  edit('App.tsx', source => "import { inquiryIdFromHash } from '@/customerIdentity'\n" + source
+    .replace('const [page, setPage] = useState<Page>(getPage)', 'const [page, setPage] = useState<Page>(getPage)\n  const [inquiryId, setInquiryId] = useState(() => inquiryIdFromHash(window.location.hash))')
+    .replace('setPage(getPage()); setFollowup', 'setPage(getPage()); setInquiryId(inquiryIdFromHash(window.location.hash)); setFollowup')
+    .replace('<Inquiries />', '<Inquiries inquiryId={inquiryId} />'))
+  edit('lib/inquiries.ts', source => source
+    .replace('id: string; customer_name: string; country: string | null; product: string;', 'id: string; customer_name: string; company: string | null; country: string | null; source_metadata: string; product: string;')
+    .replace("'id,customer_name,country,product,inquiry_time,status,version,position'", "'id,customer_name,company,country,source_metadata,product,inquiry_time,status,version,position'"))
+  edit('features/inquiries/Inquiries.tsx', source => "import { customerIdentity } from '@/customerIdentity'\n" + source
+    .replace('function InquiryWorkspace({ownerId}:{ownerId:string})', 'function InquiryWorkspace({ownerId,inquiryId}:{ownerId:string;inquiryId?:string})')
+    .replace('[selected,setSelected]=useState<string|null>(null)', '[defaultSelected,setDefaultSelected]=useState<string|null>(null)\n  const selected=inquiryId ? rows.find(row=>row.id===inquiryId)?.id : defaultSelected')
+    .replaceAll('setSelected(', 'setDefaultSelected(')
+    .replace('onClick={()=>setDefaultSelected(r.id)}', "onClick={()=>{window.location.hash='inquiries/'+r.id}}")
+    .replace("{row.customer_name?.trim() || `未提供姓名${row.country ? `（${row.country}）` : ''}`}", '{customerIdentity(row).label}')
+    .replace("{r.customer_name?.trim() || `未提供姓名${r.country ? `（${r.country}）` : ''}`}", '{`【${customerIdentity(r).country}】${customerIdentity(r).name}`}')
+    .replace('<td>{r.product}</td>', '<td>{customerIdentity(r).product}</td>')
+    .replace('{selected&&<InquiryDetail', '{inquiryId&&!selected&&<p role="status">当前账号没有这条询盘。请选择上方的可用记录。</p>}{selected&&<InquiryDetail')
+    .replace('customer_name:next.customer_name,country:next.country', 'customer_name:next.customer_name,company:next.company,source_metadata:next.source_metadata,country:next.country')
+    .replace('export function Inquiries() {', 'export function Inquiries({inquiryId}:{inquiryId?:string} = {}) {')
+    .replace('ownerId={account.user.id}/>', 'ownerId={account.user.id} inquiryId={inquiryId}/>'))
+}
+
 
 

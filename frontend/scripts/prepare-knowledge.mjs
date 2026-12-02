@@ -1,7 +1,7 @@
 import { mkdirSync, cpSync, readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { resolve, join } from 'node:path'
-import { applyDatabaseCopy, polishKnowledge } from './polish-knowledge.mjs'
+import { applyDatabaseCopy, applyInquiryIdentity, polishKnowledge } from './polish-knowledge.mjs'
 
 // Only this audited public revision is imported. Private imports are never copied.
 const revision = '27748e0ba82e8cc9e9e4ff33edf03b90c2f4fb22'
@@ -204,3 +204,4 @@ writeFileSync(leadWorkHookFile, leadWorkHook.replace(plainWorkPatch, `    update
 ${plainWorkPatch}`))
 
 applyDatabaseCopy(target)
+applyInquiryIdentity(target)

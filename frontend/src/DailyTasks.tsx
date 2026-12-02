@@ -2,7 +2,8 @@ import {useEffect,useState} from 'react'
 import {createPortal} from 'react-dom'
 import {CalendarDays, Check, ClipboardList, Pencil, RotateCcw, Trash2} from 'lucide-react'
 import {api} from './api'
-import type {Task} from './types'
+import type {Customer,Task} from './types'
+import { customerIdentity } from './customerIdentity'
 
 export const externalName=(text='')=>/^未建卡客户：([^\n]+)(?:\n|$)/.exec(text)?.[1]||''
 const taskStatusFilters = [
@@ -11,7 +12,7 @@ const taskStatusFilters = [
   { value: 'all', label: '全部', empty: '暂无待办事项' },
 ] as const
 
-export function TaskList({ tasks, pick, changed }: { tasks: Task[]; pick: (task: Task) => void; changed: () => Promise<void> }) {
+export function TaskList({ tasks, customers = [], openCustomer, pick, changed }: { tasks: Task[]; customers?: Customer[]; openCustomer?: (c: Customer) => void; pick: (task: Task) => void; changed: () => Promise<void> }) {
   const [filter, setFilter] = useState<(typeof taskStatusFilters)[number]>(taskStatusFilters[0])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -49,8 +50,9 @@ export function TaskList({ tasks, pick, changed }: { tasks: Task[]; pick: (task:
     {error && <p className="daily-task-manager-error" role="alert">{error}</p>}
     {visible.length > 0 ? <ul className="daily-task-manager-rows">{visible.map(task => {
       const completed = task.status === 'Completed'
+      const customer=customers.find(row=>row.id===task.customer_id)
       return <li key={task.id} className="daily-task-manager-row">
-        <button type="button" className="daily-task-manager-name" onClick={() => pick(task)}>{task.title}</button>
+        <button type="button" className="daily-task-manager-name" onClick={() => customer && openCustomer ? openCustomer(customer) : pick(task)}>{customer ? <>{customerIdentity(customer).label}<small>{task.title}</small></> : task.title}</button>
         <time dateTime={task.task_date} className="daily-task-manager-date" aria-label={'计划日期 ' + task.task_date}><CalendarDays size={14} aria-hidden="true"/>{task.task_date}</time>
         <div className="daily-task-manager-actions">
           <button type="button" onClick={() => pick(task)} aria-label={'编辑 ' + task.title}><Pencil size={14} aria-hidden="true"/>编辑</button>

@@ -1,0 +1,10 @@
+.followup-lines { display: grid; gap: 5px; min-width: 0; }
+.followup-lines p, .followup-lines small, .mt-task-body .followup-lines p { display: block; margin: 0; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; line-height: 1.55; }
+.followup-lines .followup-status-line { color: var(--text); }
+.followup-identity { display: inline-flex; align-items: baseline; gap: 6px; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.followup-identity svg { flex: none; }
+.followup-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 12px 0; }
+.followup-fields label { min-width: 0; }
+.wc-followup-event > button { display: block; background: none; border: 0; text-align: left; padding: 4px 0; }
+.daily-task-manager-name small { display: block; margin-top: 4px; }
+@media (max-width: 540px) { .followup-fields { grid-template-columns: minmax(0, 1fr); } }

@@ -1,5 +1,6 @@
 """Reminder operations retain the requesting JWT and existing RLS."""
 from datetime import date, datetime, timezone
+from email.utils import parseaddr
 from uuid import UUID
 from typing import Literal
 from fastapi import Header, HTTPException
@@ -20,20 +21,34 @@ class ReminderSave(BaseModel):
 def install(app, supabase, bearer, is_internal):
     @app.get('/api/followup-reminders')
     async def snapshot(authorization: str | None = Header(default=None)):
-        result = await supabase('rpc/followup_reminder_snapshot', bearer(authorization), 'POST', {})
+        token = bearer(authorization)
+        result = await supabase('rpc/followup_reminder_snapshot', token, 'POST', {})
         result['emails'] = [e for e in result.get('emails', []) if not is_internal(e.get('sender'))]
         # Reminder notifications exclude handled mail. Waiting time uses the latest
         # linked incoming mail, including mail already read or handled.
         latest = {}
+        address_owners = {}
+        for customer in result.get('customers', []):
+            address = parseaddr(customer.get('email') or '')[1].strip().casefold()
+            if address and '@' in address:
+                address_owners.setdefault(address, set()).add(customer['id'])
         offset = 0
         while True:
             page = await supabase(
-                'emails?select=customer_id,sender,received_at,id&customer_id=not.is.null'
+                'emails?select=customer_id,sender,received_at,id'
                 '&received_at=not.is.null&order=received_at.desc,id.desc'
-                f'&limit=500&offset={offset}', bearer(authorization))
+                f'&limit=500&offset={offset}', token)
             for message in page:
-                if not is_internal(message.get('sender')):
-                    latest.setdefault(message['customer_id'], message['received_at'])
+                sender = message.get('sender') or ''
+                if is_internal(sender):
+                    continue
+                customer_id = message.get('customer_id')
+                if not customer_id:
+                    matches = address_owners.get(parseaddr(sender)[1].strip().casefold(), set())
+                    if len(matches) == 1:
+                        customer_id = next(iter(matches))
+                if customer_id:
+                    latest.setdefault(customer_id, message['received_at'])
             if len(page) < 500:
                 break
             offset += len(page)

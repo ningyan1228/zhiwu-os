@@ -32,7 +32,7 @@ export function reminderRows(data:ReminderSnapshot,today=reminderToday(),include
   const manual=latestManualFollowup(c.id,data.followups)
   const date=c.followup_date_placeholder?null:validDay(c.next_followup_date)?c.next_followup_date:null
   const emails=data.emails.filter(e=>e.customer_id===c.id&&!e.is_internal_sender).sort((a,b)=>b.received_at.localeCompare(a.received_at))
-  return {customer:c,latest,date,...followupAssessment(c,data.followups,today),next:customerPlan(c,data.followups).text||'尚未记录下一步',source:manual?.channel||(manual?.email_id?'邮箱':c.followup_source)||'未注明',emails}
+  return {customer:c,latest,date,...followupAssessment(c,data.followups,today),latestIncoming:data.latest_incoming?.[c.id],next:customerPlan(c,data.followups).text||'尚未记录下一步',source:c.followup_source||manual?.channel||(manual?.email_id?'邮箱':'未注明'),emails}
  }).sort((a,b)=>(a.dateReview?1e8:a.days??Infinity)-(b.dateReview?1e8:b.days??Infinity)||a.customer.company_name.localeCompare(b.customer.company_name))
 }
 export type ReminderRow=ReturnType<typeof reminderRows>[number]
