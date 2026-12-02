@@ -1,0 +1,38 @@
+import { latestResultEvent, normalizeResultEvents, type ResultEvent } from './outreachResults'
+import type { LeadWorkRecord } from './leadWorkbench'
+
+export type ResultFields = Pick<ResultEvent, 'kind' | 'on' | 'note' | 'nextStep' | 'followUpOn' | 'application' | 'pitch'>
+
+function requireUnchangedEvent(events: ResultEvent[], expected: ResultEvent) {
+  const current = events.find(event => event.id === expected.id)
+  if (!current || current.voidedAt || JSON.stringify(current) !== JSON.stringify(expected)) {
+    throw new Error('这条结果已修改或撤销，请刷新后再编辑。')
+  }
+  return current
+}
+
+export function saveResultChanges(record: LeadWorkRecord, fields: ResultFields, identity: Pick<ResultEvent, 'id' | 'recordedAt'>, expected?: ResultEvent) {
+  const previous = normalizeResultEvents(record.resultEvents)
+  if (!expected && previous.length >= 200) throw new Error('该公司已达到 200 条结果记录。')
+  const existing = expected ? requireUnchangedEvent(previous, expected) : undefined
+  const updated = { ...identity, ...fields }
+  const resultEvents = existing
+    ? previous.map(event => event.id === existing.id ? updated : event)
+    : [...previous, updated]
+  const latestBefore = latestResultEvent(previous)
+  const latestAfter = latestResultEvent(resultEvents)
+  const linkedPlan = !!existing && latestBefore?.id === existing.id
+    && (record.nextStep ?? '') === (existing.nextStep ?? '')
+    && record.followUpOn === (existing.followUpOn ?? '')
+  const updatePlan = latestAfter?.id === updated.id && (!existing || linkedPlan)
+  return {
+    resultEvents,
+    ...(updatePlan ? { nextStep: fields.nextStep ?? '', followUpOn: fields.followUpOn ?? '' } : {}),
+  }
+}
+
+export function voidResultChange(record: LeadWorkRecord, expected: ResultEvent, voidedAt: string) {
+  const events = normalizeResultEvents(record.resultEvents)
+  requireUnchangedEvent(events, expected)
+  return { resultEvents: events.map(event => event.id === expected.id ? { ...event, voidedAt } : event) }
+}

@@ -150,3 +150,43 @@ const recordRefresh = ledgerSource.slice(ledgerStart, ledgerEnd)
   .replace("setState({ status: 'ready', sends, error: null })", "setState({ status: 'ready', sends, error: null })\n      return true")
   .replace("error.message : '无法读取共享发送记录' })", "error.message : '无法读取共享发送记录' })\n      return false")
 writeFileSync(ledgerFile, ledgerSource.slice(0, ledgerStart)+recordRefresh+ledgerSource.slice(ledgerEnd))
+
+// Apply result changes against the current record and reject overlapping writes.
+cpSync(resolve('src/knowledge-overrides/resultRecordChanges.ts.template'), join(target,'lib/resultRecordChanges.ts'))
+cpSync(resolve('src/knowledge-overrides/ResultRecordPanel.tsx.template'), join(target,'features/market/ResultRecordPanel.tsx'))
+const workStorageFile = join(target,'lib/leadWorkStorage.ts')
+const workStorage = readFileSync(workStorageFile,'utf8')
+const saveWorkStart = workStorage.indexOf('export async function saveLeadWork(')
+const saveWorkEnd = workStorage.indexOf('export async function saveLeadList(', saveWorkStart)
+if (saveWorkStart < 0 || saveWorkEnd < saveWorkStart) throw new Error('Review record storage integration')
+writeFileSync(workStorageFile, workStorage.slice(0, saveWorkStart)+`
+type WorkPatch = Partial<Omit<LeadWorkRecord, 'companyKey'>>
+export type WorkUpdate = WorkPatch | ((current: LeadWorkRecord) => WorkPatch)
+
+export async function saveLeadWork(ownerId: string, companyKey: string, update: WorkUpdate) {
+  const objectId = await companyWorkId(companyKey)
+  const scope = { owner_id: ownerId, object_type: leadWorkObjectType, object_id: objectId }
+  const current = await db().from('bookmarks_notes').select('note,bookmarked,updated_at').match(scope).maybeSingle()
+  if (current.error) throw current.error
+  const currentNote = parseNote(current.data?.note ?? null)
+  const favorite = current.data?.bookmarked ?? false
+  const patch = typeof update === 'function' ? update(normalizeWorkRecord({ ...currentNote, favorite }, companyKey)) : update
+  const record = normalizeWorkRecord({ ...currentNote, favorite, ...patch }, companyKey)
+  const values = { bookmarked: record.favorite, note: JSON.stringify(record) }
+  const saved = current.data
+    ? await db().from('bookmarks_notes').update(values).match(scope).eq('updated_at', current.data.updated_at).select('object_id').maybeSingle()
+    : await db().from('bookmarks_notes').insert({ ...scope, ...values }).select('object_id').maybeSingle()
+  if (saved.error?.code === '23505' || (!saved.error && !saved.data)) throw new Error('这家公司的记录刚有更新，请刷新后再保存。')
+  if (saved.error) throw saved.error
+  return record
+}
+
+`+workStorage.slice(saveWorkEnd))
+const leadWorkHookFile = join(target,'features/market/useLeadWork.ts')
+const leadWorkHook = readFileSync(leadWorkHookFile,'utf8')
+const plainWorkPatch = "    save: async (lead: PublicLead, patch: Partial<Omit<LeadWorkRecord, 'companyKey'>>) => {"
+if (!leadWorkHook.includes(plainWorkPatch)) throw new Error('Review work update integration')
+writeFileSync(leadWorkHookFile, leadWorkHook.replace(plainWorkPatch, `    update: async (lead: PublicLead, update: (current: LeadWorkRecord) => Partial<Omit<LeadWorkRecord, 'companyKey'>>) => {
+      await mutate(ownerId => saveLeadWork(ownerId, outreachCompanyKey(lead), update))
+    },
+${plainWorkPatch}`))

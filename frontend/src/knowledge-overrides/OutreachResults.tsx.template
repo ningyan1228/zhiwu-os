@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { RefreshCw, Plus } from 'lucide-react'
 import { marketProducts, type PublicLead } from '../../lib/productMarketMap'
-import { companyResults, countResults, resultGroups, resultLabels, milestoneKinds, evidenceGroups, type ResultKind } from '../../lib/outreachResults'
+import { companyResults, countResults, resultGroups, resultLabels, milestoneKinds, evidenceGroups, type ResultEvent, type ResultKind } from '../../lib/outreachResults'
 import { effectiveStage, developmentProgressLabels, followUpDue, emptyWorkRecord } from '../../lib/leadWorkbench'
 import { outreachCompanyKey } from '../../lib/outreachLedger'
 import { recordedTime, shanghaiDay } from '../../lib/leadTimeline'
@@ -30,6 +30,8 @@ export function OutreachResults({ data, ledger, work }: { data: PublicLeadData; 
   const [selected, setSelected] = useState(''), [query, setQuery] = useState(''), [refreshing, setRefreshing] = useState(false), [refreshError, setRefreshError] = useState(''), [lastSynced, setLastSynced] = useState('')
   useEffect(() => { setSelected(''); setPlanStep(''); setPlanDate(''); setPlanMessage(''); setPlanDirty(false) }, [work.ownerId])
   const recorder = useRef<HTMLDetailsElement>(null)
+  const [resultEditor, setResultEditor] = useState<{ entry?: ResultEvent; request: number }>({ request: 0 })
+  const originalPlan = useRef({ nextStep: '', followUpOn: '' })
   const ready = work.status === 'ready' && ledger.status === 'ready'
   const today = shanghaiDay(new Date().toISOString())
   const companyLeads = useMemo(() => {
@@ -74,18 +76,58 @@ export function OutreachResults({ data, ledger, work }: { data: PublicLeadData; 
     .sort((a, b) => work.records[outreachCompanyKey(a)].followUpOn.localeCompare(work.records[outreachCompanyKey(b)].followUpOn))
   const insights = evidenceGroups(filtered, insightDimension)
   const selectedLead = uniqueLeads.find(lead => outreachCompanyKey(lead) === selected)
-  const planSignature = JSON.stringify(work.records[selected] ?? null)
-  useEffect(() => { if (!planDirty) { const record = work.records[selected]; setPlanStep(record?.nextStep ?? ''); setPlanDate(record?.followUpOn ?? '') } }, [planSignature, selected, planDirty])
-  const choices = uniqueLeads.filter(lead => outreachCompanyKey(lead) === selected || `${lead.company} ${lead.countryZh}`.toLowerCase().includes(query.toLowerCase()))
-  const chooseCompany = (key: string) => { setSelected(key); setPlanDirty(false); const record = work.records[key] ?? emptyWorkRecord(key); setPlanStep(record.nextStep ?? ''); setPlanDate(record.followUpOn); setPlanMessage('') }
-  const savePlan = async () => {
-    if (!selectedLead) return
-    setPlanSaving(true); setPlanMessage('')
-    try { await work.save(selectedLead, { nextStep: planStep.trim(), followUpOn: planDate }); setPlanDirty(false); setPlanMessage('跟进计划已保存。') }
-    catch (error) { setPlanMessage(error instanceof Error ? error.message : '保存失败。') }
-    finally { setPlanSaving(false) }
+  const recordedStep = work.records[selected]?.nextStep ?? ''
+  const recordedDate = work.records[selected]?.followUpOn ?? ''
+  useEffect(() => {
+    if (planDirty) return
+    setPlanStep(recordedStep)
+    setPlanDate(recordedDate)
+    originalPlan.current = { nextStep: recordedStep, followUpOn: recordedDate }
+  }, [recordedStep, recordedDate, selected, planDirty])
+  const search = query.trim().toLowerCase()
+  const choices = uniqueLeads.filter(lead => outreachCompanyKey(lead) === selected || `${lead.company} ${lead.countryZh}`.toLowerCase().includes(search))
+  const chooseCompany = (key: string, entry?: ResultEvent) => {
+    setSelected(key)
+    setPlanDirty(false)
+    const record = work.records[key] ?? emptyWorkRecord(key)
+    originalPlan.current = { nextStep: record.nextStep ?? '', followUpOn: record.followUpOn }
+    setPlanStep(originalPlan.current.nextStep)
+    setPlanDate(originalPlan.current.followUpOn)
+    setPlanMessage('')
+    setResultEditor(previous => ({ entry, request: previous.request + 1 }))
   }
-  const openRecorder = (key?: string) => { if (key) chooseCompany(key); if (recorder.current) { recorder.current.open = true; recorder.current.scrollIntoView({ behavior: 'smooth', block: 'start' }) } }
+  const savePlan = async () => {
+    if (!selectedLead || planSaving || work.busy) return
+    const nextStep = planStep.trim()
+    if (planDate && !nextStep) {
+      setPlanMessage('请填写这一天的跟进事项。')
+      return
+    }
+    const expected = originalPlan.current
+    setPlanSaving(true)
+    setPlanMessage('')
+    try {
+      await work.update(selectedLead, current => {
+        if ((current.nextStep ?? '') !== expected.nextStep || current.followUpOn !== expected.followUpOn) {
+          throw new Error('跟进计划已更新，请刷新后再编辑。')
+        }
+        return { nextStep, followUpOn: planDate }
+      })
+      setPlanDirty(false)
+      setPlanMessage('跟进计划已保存。')
+    } catch (error) {
+      setPlanMessage(error instanceof Error ? error.message : '保存失败。')
+    } finally {
+      setPlanSaving(false)
+    }
+  }
+  const openRecorder = (key?: string, entry?: ResultEvent) => {
+    if (key) chooseCompany(key, entry)
+    if (recorder.current) {
+      recorder.current.open = true
+      recorder.current.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  }
   const refresh = async () => {
     if (refreshing || data.status === 'loading') return
     setRefreshing(true)
@@ -115,7 +157,7 @@ export function OutreachResults({ data, ledger, work }: { data: PublicLeadData; 
       <div><h1>开发成果</h1><p className="result-sync" role="status">{syncLabel}</p></div>
       <div className="result-actions">
         <button className="secondary-button" disabled={refreshing || data.status === 'loading'} onClick={() => void refresh()}><RefreshCw size={15} />{refreshing ? '刷新中…' : '刷新数据'}</button>
-        <button className="primary-button" disabled={work.status !== 'ready'} onClick={() => openRecorder()}><Plus size={16} />记录结果</button>
+        <button className="primary-button" disabled={work.status !== 'ready'} onClick={() => openRecorder()}><Plus size={16} />记录／编辑进度</button>
       </div>
     </header>
     {work.status !== 'ready' && <PrivateWorkNotice work={work} />}
@@ -146,7 +188,7 @@ export function OutreachResults({ data, ledger, work }: { data: PublicLeadData; 
       <section className="result-recent" aria-label="最近登记成果">
         <h3>最近登记成果</h3>
         {work.status === 'ready' && catalogAvailable && (recent.length ? <ul>{recent.map(({company,event}) =>
-          <li key={company.key + ':' + event.id}><button type="button" onClick={() => openRecorder(company.key)}><strong>{company.lead.company}</strong><span>{resultLabels[event.kind]} · <time dateTime={event.on}>{event.on}</time></span></button></li>
+          <li key={company.key + ':' + event.id}><button type="button" onClick={() => openRecorder(company.key, event)}><strong>{company.lead.company}</strong><span>{resultLabels[event.kind]} · <time dateTime={event.on}>{event.on}</time> · 编辑</span></button></li>
         )}</ul> : <p>当前范围暂无成果记录。</p>)}
       </section>
     </div>
@@ -155,10 +197,10 @@ export function OutreachResults({ data, ledger, work }: { data: PublicLeadData; 
       {insights.length ? <div className="result-table-scroll"><table className="result-comparison"><thead><tr><th>{insightDimension === 'application' ? '实际应用' : '实际使用的材料功能表达'}</th><th>有归属记录公司</th><th>有效回复</th><th>技术沟通</th><th>样品评估</th><th>测试反馈</th><th>订单</th><th>可核对回复比例</th></tr></thead><tbody>{insights.map(row => <tr key={row.label}><th>{row.label}</th><td>{row.companies}</td><td>{row.counts.replied}</td><td>{row.counts.technical}</td><td>{row.counts.sample}</td><td>{row.counts.feedback}</td><td>{row.counts.ordered}</td><td>{row.replyRate === null ? '—' : `${row.replies}/${row.contacted} (${row.replyRate}%)`}{row.contacted < 10 && <small> · 样本不足</small>}</td></tr>)}</tbody></table></div> : <p>尚无明确归属的反馈记录。记录真实进展时填写实际应用或功能表达后，会在这里积累。</p>}
       <p>回复比例分母仅为同一归属下手动记录“已联系”的公司，分子为其中也记录有效回复的公司。历史邮件未标注应用／表达，不自动纳入分母。小样本、联系时间与客户选择均会影响比较。</p></section><div className="result-comparison-heading"><h3>方向比较</h3><div className="result-dimensions" role="group" aria-label="结果比较维度">{([['product', '按产品'], ['country', '按地区'], ['batch', '按联系批次']] as const).map(([id, label]) => <button key={id} aria-pressed={dimension === id} onClick={() => setDimension(id)}>{label}</button>)}</div></div>
       {groups.length ? <div className="result-table-scroll"><table className="result-comparison"><thead><tr><th scope="col">{dimension === 'product' ? '产品客户方向' : dimension === 'country' ? '国家／地区' : '首次联系批次'}</th>{kinds.map(kind => <th scope="col" key={kind}>{resultLabels[kind]}</th>)}</tr></thead><tbody>{groups.map(group => <tr key={group.key}><th scope="row">{dimension === 'product' ? marketProducts.find(item => item.id === group.key)?.name ?? group.key : group.key === 'unknown' ? '首次联系日期待补' : group.key}</th>{kinds.map(kind => <td key={kind}>{group.counts[kind]}</td>)}</tr>)}</tbody></table></div> : <p className="result-empty">当前范围暂无实际联系或结果记录。实际联系后确认发送，或点击“记录结果”补充记录。</p>}
-      <details className="result-company-details"><summary>查看统计中的公司（{filtered.length} 家）</summary><ul>{filtered.map(company => <li key={company.key}><div><strong>{company.lead.company}</strong><small>{company.lead.countryZh} · {company.firstContact ? `首次记录联系 ${company.firstContact}` : '首次联系日期待补'}</small><span>{kinds.filter(kind => company[kind]).map(kind => resultLabels[kind]).join(' · ')}</span></div><button type="button" onClick={() => openRecorder(company.key)}>查看／记录结果</button></li>)}</ul></details>
+      <details className="result-company-details"><summary>查看统计中的公司（{filtered.length} 家）</summary><ul>{filtered.map(company => <li key={company.key}><div><strong>{company.lead.company}</strong><small>{company.lead.countryZh} · {company.firstContact ? `首次记录联系 ${company.firstContact}` : '首次联系日期待补'}</small><span>{kinds.filter(kind => company[kind]).map(kind => resultLabels[kind]).join(' · ')}</span></div><button type="button" onClick={() => openRecorder(company.key)}>查看／编辑进度</button></li>)}</ul></details>
     </>}
-    <details className="result-recording" ref={recorder}><summary>记录与查看实际结果</summary><p>第一步：搜索并选择公司；第二步：填写跟进计划或记录结果。</p><p>结果仅当前账号可见。同公司跨产品共用；不会改写邮件发送台账或自动联系客户。</p><label>查找公司<input aria-label="结果查找公司" value={query} onChange={event => setQuery(event.target.value)} placeholder="输入公司或国家" /></label><label>选择公司<select aria-label="结果记录公司" value={selectedLead ? selected : ''} onChange={event => chooseCompany(event.target.value)}><option value="">请选择公司</option>{choices.map(lead => <option value={outreachCompanyKey(lead)} key={outreachCompanyKey(lead)}>{lead.company} · {lead.countryZh}</option>)}</select></label>
-      {selectedLead && work.status === 'ready' && <div key={`${work.ownerId}:${selected}`}><form className="result-plan" onSubmit={event => { event.preventDefault(); void savePlan() }}><fieldset disabled={work.busy || planSaving}><legend>当前跟进计划</legend><label>下一步<input required maxLength={500} value={planStep} onChange={event => { setPlanStep(event.target.value); setPlanDirty(true) }} /></label><label>下次跟进日期<input type="date" value={planDate} onChange={event => { setPlanDate(event.target.value); setPlanDirty(true) }} /></label><button className="primary-button">保存跟进计划</button></fieldset>{planMessage && <p role="status">{planMessage}</p>}</form>{planDirty ? <p>请先保存当前跟进计划，再记录业务进展。</p> : <ResultRecordPanel key={`${work.ownerId}:${selected}`} lead={selectedLead} work={work} />}</div>}{work.status !== 'ready' && <p>登录并连接私人记录后可记录结果。</p>}
+    <details className="result-recording" ref={recorder}><summary>编辑跟进计划与成果</summary><p>选择一家公司，更新跟进计划，或编辑已有进展。</p><label>查找公司<input aria-label="结果查找公司" value={query} onChange={event => setQuery(event.target.value)} placeholder="输入公司或国家" /></label><label>选择公司<select aria-label="结果记录公司" value={selectedLead ? selected : ''} onChange={event => chooseCompany(event.target.value)}><option value="">请选择公司</option>{choices.map(lead => <option value={outreachCompanyKey(lead)} key={outreachCompanyKey(lead)}>{lead.company} · {lead.countryZh}</option>)}</select></label>
+      {selectedLead && work.status === 'ready' && <div key={`${work.ownerId}:${selected}`}><form className="result-plan" onSubmit={event => { event.preventDefault(); void savePlan() }}><fieldset disabled={work.busy || planSaving}><legend>当前跟进计划</legend><label>下一步<input maxLength={500} value={planStep} onChange={event => { setPlanStep(event.target.value); setPlanDirty(true) }} /></label><label>下次跟进日期<input type="date" value={planDate} onChange={event => { setPlanDate(event.target.value); setPlanDirty(true) }} /></label><button className="primary-button">保存跟进计划</button></fieldset>{planMessage && <p role="status">{planMessage}</p>}</form>{planDirty ? <p>请先保存当前跟进计划，再记录业务进展。</p> : <ResultRecordPanel key={resultEditor.request} lead={selectedLead} work={work} initialEvent={resultEditor.entry} />}</div>}{work.status !== 'ready' && <p>登录并连接私人记录后可记录结果。</p>}
     </details>
     <details className="result-method"><summary>统计口径</summary><p>按公司去重，每个结果独立计数，不自动补齐前序阶段；0 表示未查到相应记录，不等于没有发生。仅统计有效且不晚于今天的记录，撤销记录不参与统计。</p><p>“已联系”来自实际邮件发送、渠道联系或手动补录的实际联系；复制、下载与打开联系入口均不算联系。回复、技术沟通、实际寄样、开始样品评估、测试反馈、报价和订单须在此记录真实日期及依据；旧“已回复”“样品沟通”进度不会自动转换。</p><p>联系批次按首次已记录联系的月份划分；缺少联系日期的结果归入“日期待补”。比较的是该联系批次截至当前的累计结果，结果发生时间不限于该月。近期批次观察时间较短，请结合实际跟进判断。</p><p>产品分组代表公开客户的产品方向，同公司可能出现在多个产品组，组间不可相加；公司级结果不代表该产品已经获得回复、通过评估或确认采购。</p></details>
   </section>

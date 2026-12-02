@@ -57,3 +57,14 @@
   .result-overview .result-metrics dt { font-size: 12px; }
   .result-activity { grid-template-columns: minmax(0, 1fr); }
 }
+
+.result-record-panel legend { font-size: 15px; font-weight: 600; margin-bottom: 12px; }
+.result-record-panel .result-edit-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.result-record-panel .result-event-list .result-edit-actions { flex-shrink: 0; }
+.result-record-panel .result-event-list button { padding: 6px 8px; }
+.result-record-panel .result-record-fields input,
+.result-record-panel .result-record-fields select { width: 100%; }
+.result-record-panel details > label { margin: 10px 0 4px; }
+@media (max-width: 650px) {
+  .result-record-panel .result-event-list li { flex-direction: column; gap: 6px; }
+}

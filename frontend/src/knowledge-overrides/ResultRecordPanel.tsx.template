@@ -1,0 +1,132 @@
+import { useRef, useState, type FormEvent } from 'react'
+import type { PublicLead } from '../../lib/productMarketMap'
+import { functionalProductPitch } from '../../lib/functionalProductPitch'
+import { leadApplication, validWorkDate } from '../../lib/leadWorkbench'
+import { normalizeResultEvents, resultLabels, type ResultEvent, type ResultKind } from '../../lib/outreachResults'
+import { saveResultChanges, voidResultChange, type ResultFields } from '../../lib/resultRecordChanges'
+import { outreachCompanyKey } from '../../lib/outreachLedger'
+import { shanghaiDay } from '../../lib/leadTimeline'
+import type { LeadWork } from './useLeadWork'
+
+function initialFields(today: string, entry?: ResultEvent): ResultFields {
+  return {
+    kind: entry?.kind ?? 'replied', on: entry?.on ?? today, note: entry?.note ?? '',
+    nextStep: entry?.nextStep ?? '', followUpOn: entry?.followUpOn ?? '',
+    application: entry?.application ?? '', pitch: entry?.pitch ?? '',
+  }
+}
+
+export function ResultRecordPanel({ lead, work, initialEvent }: { lead: PublicLead; work: LeadWork; initialEvent?: ResultEvent }) {
+  const today = shanghaiDay(new Date().toISOString())
+  const [editing, setEditing] = useState(initialEvent)
+  const [fields, setFields] = useState(() => initialFields(today, initialEvent))
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const form = useRef<HTMLFormElement>(null)
+  const key = outreachCompanyKey(lead)
+  const events = normalizeResultEvents(work.records[key]?.resultEvents).filter(event => !event.voidedAt)
+    .sort((a, b) => b.on.localeCompare(a.on) || b.recordedAt.localeCompare(a.recordedAt))
+  const disabled = work.status !== 'ready' || work.busy || saving
+  const change = (patch: Partial<ResultFields>) => setFields(previous => ({ ...previous, ...patch }))
+
+  const startEditing = (entry?: ResultEvent) => {
+    setEditing(entry)
+    setFields(initialFields(today, entry))
+    setMessage('')
+    setError('')
+    if (entry) {
+      form.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+      form.current?.querySelector('select')?.focus({ preventScroll: true })
+    }
+  }
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault()
+    if (disabled) return
+    setMessage('')
+    setError('')
+    setSaving(true)
+    try {
+      if (!validWorkDate(fields.on) || fields.on > today) throw new Error('发生日期不能晚于今天。')
+      if (!fields.note.trim()) throw new Error('请简要填写实际发生的情况。')
+      if (!editing && !fields.nextStep?.trim()) throw new Error('请填写下一步行动。')
+      if (fields.followUpOn && (!validWorkDate(fields.followUpOn) || fields.followUpOn < fields.on)) throw new Error('下次跟进日期不能早于本次进展日期。')
+      const clean = {
+        ...fields, note: fields.note.trim(), nextStep: fields.nextStep?.trim() ?? '',
+        application: fields.application?.trim() ?? '', pitch: fields.pitch?.trim() ?? '',
+      }
+      const identity = editing ? { id: editing.id, recordedAt: editing.recordedAt } : { id: crypto.randomUUID(), recordedAt: new Date().toISOString() }
+      await work.update(lead, current => saveResultChanges(current, clean, identity, editing))
+      startEditing()
+      setMessage(editing ? '结果已更新。' : '结果已记录。')
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : '保存失败，请重试。')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const undo = async (entry: ResultEvent) => {
+    if (disabled || !window.confirm('撤销这条误记的结果？')) return
+    setError('')
+    setMessage('')
+    setSaving(true)
+    try {
+      const voidedAt = new Date().toISOString()
+      await work.update(lead, current => voidResultChange(current, entry, voidedAt))
+      if (editing?.id === entry.id) startEditing()
+      setMessage('结果已撤销，统计已更新。')
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : '撤销失败。')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return <div className="result-record-panel">
+    <form ref={form} onSubmit={event => void save(event)}>
+      <fieldset disabled={disabled}>
+        <legend>{editing ? '编辑已有进展' : '新增进展'}</legend>
+        <div className="result-record-fields">
+          <label>进展阶段<select aria-label="实际结果" value={fields.kind} onChange={event => change({ kind: event.target.value as ResultKind })}>
+            {Object.entries(resultLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select></label>
+          <label>发生日期<input aria-label="结果发生日期" type="date" required max={today} value={fields.on} onChange={event => change({ on: event.target.value })}/></label>
+        </div>
+        <label>原始反馈／记录依据<textarea aria-label="结果记录依据" required rows={2} maxLength={500} value={fields.note} onChange={event => change({ note: event.target.value })}/></label>
+        <label>下一步<textarea aria-label="结果下一步" required={!editing} maxLength={500} rows={2} value={fields.nextStep} onChange={event => change({ nextStep: event.target.value })}/></label>
+        <label>下次跟进日期（可留空）<input type="date" aria-label="结果下次跟进日期" min={fields.on} value={fields.followUpOn} onChange={event => change({ followUpOn: event.target.value })}/></label>
+        <details key={editing?.id ?? 'new'} open={editing ? true : undefined}>
+          <summary>实际应用和材料功能表达</summary>
+          <label>实际应用<input aria-label="结果实际应用" maxLength={500} value={fields.application} onChange={event => change({ application: event.target.value })}/></label>
+          <button type="button" className="text-button" onClick={() => change({ application: leadApplication(lead)?.name ?? '' })}>填入客户应用</button>
+          <label>实际使用的材料功能表达<input aria-label="结果材料功能表达" maxLength={500} value={fields.pitch} onChange={event => change({ pitch: event.target.value })}/></label>
+          <button type="button" className="text-button" onClick={() => change({ pitch: functionalProductPitch(lead)?.cardEvaluation ?? '' })}>填入当前材料功能</button>
+        </details>
+        {error && <p role="alert">{error}</p>}
+        {message && <p role="status">{message}</p>}
+        <div className="result-edit-actions">
+          {editing && <button type="button" className="secondary-button" onClick={() => startEditing()}>取消编辑</button>}
+          <button className="primary-button">{saving ? '保存中…' : editing ? '保存修改' : '保存进展'}</button>
+        </div>
+      </fieldset>
+    </form>
+    {events.length > 0 && <ul className="result-event-list" aria-label="已有进展">{events.map(event =>
+      <li key={event.id}>
+        <div>
+          <strong>{resultLabels[event.kind]}</strong>
+          <time dateTime={event.on}>{event.on}</time>
+          <p>{event.note}</p>
+          {event.nextStep && <p>当时的下一步：{event.nextStep}{event.followUpOn && ` · ${event.followUpOn}`}</p>}
+          {event.application && <small>应用：{event.application}</small>}
+          {event.pitch && <p>材料功能表达：{event.pitch}</p>}
+        </div>
+        <div className="result-edit-actions">
+          <button type="button" disabled={disabled} onClick={() => startEditing(event)}>编辑</button>
+          <button type="button" disabled={disabled} onClick={() => void undo(event)}>撤销误记</button>
+        </div>
+      </li>
+    )}</ul>}
+  </div>
+}
