@@ -1,0 +1,16 @@
+.record-archive-entry { display: inline-flex; align-items: center; gap: 6px; }
+.profile-archive-action { margin-top: 16px; }
+.product-card-actions:has(.record-archive-entry) { flex-wrap: wrap; gap: 8px; }
+.record-archive-dialog label { display: grid; gap: 8px; margin: 14px 0; }
+.record-archive-dialog label :is(select, textarea) { width: 100%; box-sizing: border-box; }
+.record-archive-list { margin: 16px 0; padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; }
+.record-archive-list > summary { cursor: pointer; font-weight: 600; }
+.record-archive-list article { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.record-archive-list article:last-child { border-bottom: 0; }
+.record-archive-list p { overflow-wrap: anywhere; }
+.record-archive-list button { margin-top: 8px; }
+.record-archive-trail { white-space: pre-wrap; }
+.followup-record-list { display: grid; gap: 8px; }
+.followup-record-list article { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.followup-record-list time { color: var(--muted); }
+.followup-record-list p { white-space: pre-wrap; overflow-wrap: anywhere; }

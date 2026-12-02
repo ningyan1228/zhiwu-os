@@ -79,8 +79,7 @@ def cas_filter(key, value):
     if isinstance(value, (dict, list)): raise HTTPException(422, '此字段请使用专用编辑表单')
     if isinstance(value, bool): raw = 'true' if value else 'false'
     else: raw = str(value)
-    escaped = raw.replace('\\', '\\\\').replace('"', '\\"')
-    return f'{key}=eq.' + quote('"' + escaped + '"', safe='')
+    return f'{key}=eq.' + quote(raw, safe='')
 
 def install(app, supabase, bearer, models):
     models = {**models, **OPERATIONAL_MODELS}
@@ -91,6 +90,8 @@ def install(app, supabase, bearer, models):
     async def read_records(resource: str, authorization: str | None = Header(default=None)):
         check(resource)
         filters = '&archived_at=is.null' if resource in ('followups','projects','tasks') else ''
+        if resource in ('followups', 'projects'):
+            filters += '&import_reverted=eq.false'
         if resource == 'product_customer_relations':
             filters = '&archived_at=is.null&import_reverted=eq.false'
         return await supabase(f'{resource}?select=*&limit=1000{filters}', bearer(authorization))
@@ -102,6 +103,8 @@ def install(app, supabase, bearer, models):
             raise HTTPException(422, '只能修改表单列出的字段，且需要原值校验')
         token = bearer(authorization)
         path = f'{resource}?id=eq.{record_id}'
+        if resource in ('followups', 'projects'):
+            path += '&import_reverted=eq.false'
         if resource == 'product_customer_relations':
             path += '&archived_at=is.null&import_reverted=eq.false'
         rows = await supabase(path + '&select=*', token)
@@ -148,6 +151,8 @@ def install(app, supabase, bearer, models):
         if resource == 'sales_orders':
             changes['updated_at'] = datetime.now(timezone.utc).isoformat()
         condition = '&'.join(cas_filter(k,v) for k,v in expected.items())
+        if resource in ('followups', 'projects', 'tasks'):
+            path += '&archived_at=is.null'
         updated = await supabase(path + '&' + condition, token, 'PATCH', changes)
         if not updated:
             detail = '记录刚刚有更新，未覆盖。' + reload_hint if resource in OPERATIONAL_MODELS else '记录刚刚有更新，未覆盖。请重新打开后保存。'

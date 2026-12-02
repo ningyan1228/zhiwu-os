@@ -1,4 +1,4 @@
-import { archiveIsCurrent, followupAssessment, customerPlan, latestManualFollowup, effectiveFollowupDate, reminderToday } from './followupModel'
+import { followupAssessment, customerPlan, latestManualFollowup, effectiveFollowupDate, reminderToday } from './followupModel'
 import { useState, type ReactNode } from 'react'
 import type { Customer, Project, Product, Followup, MailEmail } from './types'
 import './customer-memory.css'
@@ -32,19 +32,18 @@ const customerSchedule=(c:Customer,fs:Followup[])=>followupAssessment(c,fs).date
 type SummaryProps = { customer: Customer; projects: Project[]; products: Product[]; followups: Followup[] }
 export function MemorySummary({ customer, projects, products, followups }: SummaryProps) {
   const latest = latestFollowup(customer, followups)
-  const useFollowup = !archiveIsCurrent(customer,followups) && latest && (!customer.last_contact_date || latest.date >= customer.last_contact_date)
-  const date = useFollowup ? latest.date : customer.last_contact_date
+  const date = latest?.date || customer.last_contact_date
   const validDate = isDate(date)
   const age = validDate ? Math.floor((Date.now() - Date.parse(date)) / 86400000) : null
   const related = projects.filter(item => item.customer_id === customer.id)
-  const progress = useFollowup ? brief(latest.content, 180) : brief(customer.current_progress?.join('；') || customer.status_label, 180)
+  const progress = latest ? brief(latest.content, 180) : brief(customer.current_progress?.join('；') || customer.status_label, 180)
   const nextAction = customerPlan(customer,followups).text
 
   return <section className="customer-memory-summary" aria-label="客户中文速记">
     <dl>
       <div><dt>关注什么产品</dt><dd>{readable(customer.product_interest)}</dd></div>
       <div><dt>用在哪</dt><dd>{readable(customer.application)}</dd></div>
-      <div><dt>最近记录</dt><dd>{progress}<small>{validDate ? date.slice(0, 10) : '记录日期待补充'} · {useFollowup ? '客户跟进记录' : '客户档案'}</small></dd></div>
+      <div><dt>最近记录</dt><dd>{progress}<small>{validDate ? date.slice(0, 10) : '记录日期待补充'} · {latest ? '客户跟进记录' : '客户档案'}</small></dd></div>
       <div><dt>下一步计划</dt><dd>{brief(nextAction, 180)}<small>{customerPlan(customer,followups).source}</small>{followupAssessment(customer,followups).dateReview&&<small>跟进日期待核：旧日期后已有人工沟通，请重新核对安排。</small>}<small>跟进日期：{effectiveFollowupDate(customer) || '未设置或已关闭'}</small></dd></div>
     </dl>
     {(age === null || age >= 30) && <p className="memory-age">{age === null ? '进展日期待补充' : `这条记录距今 ${age} 天`}，当前情况需要重新确认。</p>}

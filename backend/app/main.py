@@ -1095,9 +1095,11 @@ async def create_followup(followup: FollowupIn, authorization: str | None = Head
     try:
         rows = await supabase("followups", token, "POST", values)
     except (HTTPException, httpx.RequestError):
-        rows = await supabase(f"followups?id=eq.{values['id']}&archived_at=is.null&import_reverted=eq.false&select=*", token)
+        rows = await supabase(f"followups?id=eq.{values['id']}&import_reverted=eq.false&select=*", token)
         if not rows:
             raise
+        if rows[0].get('archived_at'):
+            raise HTTPException(409, '同一条沟通已归档，可在客户的归档记录中恢复。')
         if (rows[0].get("next_action") or "").strip() != values["next_action"]:
             raise HTTPException(409, "同一条沟通已保存，但下一步不同。请刷新并编辑原记录。")
     # Timeline is supplementary; its delay must not disguise a saved follow-up.
@@ -3287,3 +3289,6 @@ install_knowledge_session(app, settings, bearer)
 
 from .followup_reminders import install as install_followup_reminders
 install_followup_reminders(app, supabase, bearer, is_internal_mail_address)
+
+from .record_archiving import install as install_record_archiving
+install_record_archiving(app, supabase, bearer)

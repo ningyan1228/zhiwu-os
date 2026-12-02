@@ -1,5 +1,7 @@
 import type { ApplicationDiscoveryQuery, ApplicationDiscoveryTask, ApplicationDiscoveryWorkspace, CrawlSource, Customer, CustomerLead, DailyLog, DevelopmentCampaign, DevelopmentWorkspace, DiscoveryQuery, DomainBlock, EmailSync, Followup, ImportApplyResult, ImportBatch, ImportPreviewResult, LeadDiscoveryRun, LeadSearchTask, MailAiFactCard, MailboxAccount, MailEmail, MailReplyDraft, ManualPlusImportResult, ManualPlusPacket, OutreachDraft, Product, ProductCustomerRelation, ProductKeyword, Project, Quote, SalesOrder, StrictLeadImportResult, Supplier, SupplierContact, SupplierDocument, SupplierFollowup, SupplierInsight, SupplierProduct, SupplierProjectLink, SupplierRfq, Task, TdsApplication, TdsDocument, TdsPreset, TimelineEvent, TradeCommitment, WorkspaceMember } from './types'
 
+import type { ArchivedFollowup, ArchivedProduct, ArchiveChange } from './types'
+
 const apiBaseUrl = import.meta.env.VITE_API_URL || (import.meta.env.PROD ? 'https://zhiwu-os-api.gjsx.uno' : 'http://localhost:8000')
 
 function token() {
@@ -95,6 +97,10 @@ export const api = {
   workspaceMembers: () => request<WorkspaceMember[]>('/api/workspace-members'),
   createCustomer: (payload: Omit<Customer, 'id' | 'created_at' | 'last_contact_date'>) => request<Customer[]>('/api/customers', { method: 'POST', body: JSON.stringify(payload) }).then(rows => asCustomer(rows[0])),
   products: () => request<Product[]>('/api/products').then(rows => rows.map(asProduct)),
+  archivedProducts: () => request<ArchivedProduct[]>('/api/archived-products'),
+  archiveProduct: (id: string, change: ArchiveChange & { primary_id?: string }) => request<Product>(`/api/products/${id}/archive`, { method: 'POST', body: JSON.stringify(change) }),
+  archivedFollowups: (customerId: string) => request<ArchivedFollowup[]>(`/api/followups/customers/${customerId}/archived`),
+  archiveFollowup: (id: string, change: ArchiveChange) => request<Followup>(`/api/followups/${id}/archive`, { method: 'POST', body: JSON.stringify(change) }),
   createProduct: (payload: Omit<Product, 'id'>) => request<Product[]>('/api/products', { method: 'POST', body: JSON.stringify(payload) }).then(rows => asProduct(rows[0])),
   updateProduct: (id: string, payload: Omit<Product, 'id'>) => request<Product>(`/api/products/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }).then(asProduct),
   productCustomerRelations: () => request<ProductCustomerRelation[]>('/api/product-customer-relations'),
