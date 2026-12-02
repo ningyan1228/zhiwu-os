@@ -87,7 +87,7 @@ const asMailEmail = (item: MailEmail): MailEmail => ({ ...item, subject: item.su
 const asTask = (item: Task): Task => ({ ...item, description: item.description || '', start_time: item.start_time || null, end_time: item.end_time || null, status: item.status || 'Pending', category: item.category || '外贸', priority: item.priority || 'normal' })
 
 export const api = {
-  reminders: () => request<import('./followupModel').ReminderSnapshot>('/api/followup-reminders').then(data=>({...data,customers:data.customers.map(c=>({...c,...asCustomer(c)}))})),
+  reminders: () => request<import('./followupModel').ReminderSnapshot>('/api/followup-reminders',{cache:'no-store'}).then(data=>({...data,customers:data.customers.map(c=>({...c,...asCustomer(c)}))})),
   saveReminder: (payload: Record<string,unknown>) => request('/api/followup-reminders/save',{method:'POST',body:JSON.stringify(payload)}),
   onlineRecords: (resource:string) => request<Record<string, any>[]>(`/api/online-records/${resource}`),
   editOnlineRecord: <T = Record<string, any>>(resource:string,id:string,changes:Record<string,unknown>,expected:Record<string,unknown>) => request<T>(`/api/online-records/${resource}/${id}`,{method:'PATCH',body:JSON.stringify({changes,expected})}),
@@ -112,7 +112,7 @@ export const api = {
   tradeCommitments: () => request<TradeCommitment[]>('/api/trade-commitments'),
   createTradeCommitment: (payload: Omit<TradeCommitment, 'id' | 'created_at' | 'updated_at' | 'completed_at'> & { create_task?: boolean }) => request<TradeCommitment>('/api/trade-commitments', { method: 'POST', body: JSON.stringify(payload) }),
   updateTradeCommitment: (id: string, payload: Partial<Omit<TradeCommitment, 'id' | 'customer_id' | 'created_at' | 'updated_at'>>) => request<TradeCommitment>(`/api/trade-commitments/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
-  projects: () => request<Project[]>('/api/projects').then(rows => rows.map(asProject)),
+  projects: () => request<Project[]>('/api/projects',{cache:'no-store'}).then(rows => rows.map(asProject)),
   createProject: (payload: Omit<Project, 'id'>) => request<Project[]>('/api/projects', { method: 'POST', body: JSON.stringify(payload) }).then(rows => asProject(rows[0])),
   updateProject: (id: string, payload: Omit<Project, 'id' | 'customer_id' | 'created_at'>) => request<Project[]>(`/api/projects/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }).then(rows => asProject(rows[0])),
   quotes: () => request<Quote[]>('/api/quotes').then(rows => rows.map(asQuote)),
@@ -163,7 +163,7 @@ export const api = {
   updateEmailStatus: (id: string, status: MailEmail['status']) => request<MailEmail>(`/api/emails/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) }).then(asMailEmail),
   tasks: (filters: { task_date?: string; from_date?: string; to_date?: string } = {}) => {
     const params = new URLSearchParams(filters as Record<string, string>)
-    return request<Task[]>(`/api/tasks${params.size ? `?${params}` : ''}`).then(rows => rows.map(asTask))
+    return request<Task[]>(`/api/tasks${params.size ? `?${params}` : ''}`,{cache:'no-store'}).then(rows => rows.map(asTask))
   },
   createTask: (payload: Omit<Task, 'id' | 'created_at' | 'completed_at'>) => request<Task>('/api/tasks', { method: 'POST', body: JSON.stringify(payload) }).then(asTask),
   removeTask: (id:string) => request('/api/tasks/'+id,{method:'DELETE'}),

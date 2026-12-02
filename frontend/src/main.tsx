@@ -102,14 +102,19 @@ function App() {
   const [crmLoaded,setCrmLoaded]=useState(false)
   const [crmLoading,setCrmLoading]=useState(false)
   const [crmError,setCrmError]=useState('')
-  const loadReminders=async()=>{
+  const loadReminders=async(reportFailure=false)=>{
     setReminderError('');setCrmError('');setCrmLoading(true)
     try {
       const data=await api.reminders()
-      if(!data||!Array.isArray(data.customers)||!Array.isArray(data.followups))throw Error('客户提醒返回不完整。')
+      if(!data||!Array.isArray(data.customers)||!Array.isArray(data.followups)||!Array.isArray(data.emails))throw Error('客户提醒返回不完整。')
       setReminderData(data);setCustomers(data.customers);setFollowupRows(data.followups);setCrmLoaded(true)
     } catch(e) {
-      setReminderError(e instanceof Error?e.message:'读取失败')
+      const message=e instanceof Error?e.message:'读取失败'
+      setReminderError(message)
+      if(reportFailure){
+        setCrmError(message)
+        throw e
+      }
       try {
         const [customerRows,followups]=await Promise.all([api.customers(),api.followups()])
         if(!Array.isArray(customerRows)||!Array.isArray(followups))throw Error('实时 CRM 返回不完整。')
@@ -122,6 +127,15 @@ function App() {
   useEffect(()=>{if(authenticated)void loadReminders()},[authenticated,dashboardRefresh])
   const [tradeCommitments, setTradeCommitments] = useState<TradeCommitment[]>([])
   const [projects, setProjects] = useState<typeof seedProjects>([])
+  const refreshTasksPage=async()=>{
+    const requests=[
+      {label:'客户跟进',load:()=>loadReminders(true)},
+      {label:'待办事项',load:reloadTasks},
+      {label:'客户项目',load:async()=>setProjects(await api.projects())},
+    ]
+    const results=await Promise.allSettled(requests.map(({load})=>load()))
+    return requests.filter((_,index)=>results[index].status==='rejected').map(({label})=>label)
+  }
   const [quotes, setQuotes] = useState<typeof seedQuotes>([])
   const [orders, setOrders] = useState<SalesOrder[]>([])
   const [productCustomerRelations, setProductCustomerRelations] = useState<ProductCustomerRelation[]>([])
@@ -505,7 +519,7 @@ function App() {
       {view === 'relationships' && <RelationshipMatrix products={products} archived={archivedProducts} customers={customers} projects={projects} relations={productCustomerRelations} openCustomer={setSelected} linkCustomer={setRelationProduct} relationSaved={saved => setProductCustomerRelations(rows => rows.map(row => row.id === saved.id ? saved : row))} />}
       {view === 'quotes' && <QuoteManagement quotes={quotes} orders={orders} customers={customers} projects={projects} products={products} emails={emails} create={() => { setSelectedQuote(null); setModal('quote') }} edit={quote => { setSelectedQuote(quote); setModal('quote-edit') }} revise={createQuoteRevision} convert={convertQuoteToOrder} orderSaved={saved => setOrders(rows => rows.map(row => row.id === saved.id ? saved : row))} importMailDrafts={importMailQuoteDrafts} invalidate={async quote=>{const updated=await api.updateQuote(quote.id,{status:'已失效'});setQuotes(current=>current.map(item=>item.id===updated.id?updated:item))}} />}
       {view === 'projects' && <ProjectManagement projects={projects} customers={customers} members={members} products={products} quotes={quotes} followups={followupRows} emails={emails} tasks={tasks} timelineEvents={timelineEvents} suppliers={suppliers} supplierLinks={supplierLinks} supplierRfqs={supplierRfqs} openCustomer={setSelected} openProject={setSelectedProject} />}
-      {view === 'tasks' && (reminderData&&!reminderError?<FollowupBoard pendingCount={dashboardStatus==='loading'?undefined:tasks.filter(t=>t.status!=='Completed').length} createTask={date=>{setFocusDate(date);setModal('task')}} history={<TaskList tasks={tasks} customers={customers} openCustomer={setSelected} pick={setEditingTask} changed={reloadTasks}/>} projects={projects} openProject={setSelectedProject} rows={sharedReminderRows} data={reminderData} openCustomer={setSelected} openEmail={openEmail} refresh={loadReminders}/>:<section className="page"><p role="status">{reminderError||'正在读取跟进表…'}</p><button onClick={()=>void loadReminders()}>重新读取</button></section>)}
+      {view === 'tasks' && (reminderData?<FollowupBoard pendingCount={dashboardStatus==='loading'?undefined:tasks.filter(t=>t.status!=='Completed').length} createTask={date=>{setFocusDate(date);setModal('task')}} history={<TaskList tasks={tasks} customers={customers} openCustomer={setSelected} pick={setEditingTask} changed={reloadTasks}/>} projects={projects} openProject={setSelectedProject} rows={sharedReminderRows} data={reminderData} openCustomer={setSelected} openEmail={openEmail} refresh={loadReminders} refreshTasks={refreshTasksPage} reminderUnavailable={!!reminderError}/>:<section className="page"><p role="status">{crmLoading?'正在读取跟进表…':reminderError||'正在读取跟进表…'}</p><button disabled={crmLoading} onClick={()=>void refreshTasksPage()}>重新读取</button></section>)}
       {view === 'tasks' && <ArchivePanel view={view} customers={customers} openCustomer={setSelected}/>}
       {view === 'calendar' && (reminderData&&!reminderError?<ReminderCalendar tasks={tasks} commitments={tradeCommitments} extraStatus={dashboardStatus} createTask={date=>{setFocusDate(date);setModal('task')}} openTasks={()=>setView('tasks')} editTask={setEditingTask} openCommitments={()=>setView('commitments')} rows={sharedReminderRows} data={reminderData} openCustomer={setSelected} openEmail={openEmail} refresh={loadReminders}/>:<section className="page"><p>{reminderError||'正在读取跟进日历…'}</p><button onClick={()=>void loadReminders()}>重新读取</button></section>)}
     </main>

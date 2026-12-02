@@ -14,8 +14,28 @@ function reasonOf(raw?:string|null) {
  const tag=reasons.find(r=>reason.startsWith('【'+r+'】'))
  return {tag:tag||'未分类',text:tag?reason.slice(tag.length+2):reason}
 }
-export function FollowupBoard({rows,data,openCustomer,openEmail,refresh,initialFilter='全部',projects=[],openProject,history,createTask,pendingCount}:{rows:ReminderRow[];data:ReminderSnapshot;openCustomer:(c:Customer)=>void;openEmail:(e:MailEmail)=>void;refresh:()=>Promise<void>;initialFilter?:string;projects?:Project[];openProject?:(p:Project)=>void;history?:ReactNode;pendingCount?:number;createTask?:(date:string)=>void}){
+export function FollowupBoard({rows,data,openCustomer,openEmail,refresh,refreshTasks,reminderUnavailable,initialFilter='全部',projects=[],openProject,history,createTask,pendingCount}:{rows:ReminderRow[];data:ReminderSnapshot;openCustomer:(c:Customer)=>void;openEmail:(e:MailEmail)=>void;refresh:()=>Promise<void>;refreshTasks?:()=>Promise<string[]>;reminderUnavailable?:boolean;initialFilter?:string;projects?:Project[];openProject?:(p:Project)=>void;history?:ReactNode;pendingCount?:number;createTask?:(date:string)=>void}){
  const [filter,setFilter]=useState(initialFilter),[query,setQuery]=useState(''),[edit,setEdit]=useState<{row:ReminderRow;action:string}|null>(null),[closed,setClosed]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('')
+ const [refreshing,setRefreshing]=useState(false)
+ const [refreshResult,setRefreshResult]=useState<{failed:string[];time:string}|null>(null)
+ const failedSections=refreshResult?.failed.length?refreshResult.failed:reminderUnavailable?['客户跟进']:[]
+ const refreshMessage=refreshing?'正在读取最新待办…':failedSections.length
+   ? `${failedSections.join('、')}刷新失败，暂显示上次读取的数据。`
+   : refreshResult?`已刷新 · ${refreshResult.time}`:''
+ const refreshList=async()=>{
+   if(!refreshTasks){await refresh();return}
+   if(refreshing)return
+   setRefreshing(true)
+   try {
+     const failed=await refreshTasks()
+     const time=new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(new Date())
+     setRefreshResult({failed,time})
+   } catch {
+     setRefreshResult({failed:['待办页面'],time:''})
+   } finally {
+     setRefreshing(false)
+   }
+ }
  const [selectedDate,setSelectedDate]=useState('')
  const [reasonFilter,setReasonFilter]=useState('全部事由')
  const today=reminderToday()
@@ -33,7 +53,7 @@ export function FollowupBoard({rows,data,openCustomer,openEmail,refresh,initialF
  const schedule=()=>{setScheduleDate(day);setChoosing(true)}
  const start=(r:ReminderRow,action:string)=>{setScheduleDate('');setEdit({row:r,action});setClosed(false);setError('')}
  return <><section className="page followup-board my-tasks">
- <header className="mt-hero"><div><span className="mt-eyebrow">{new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',month:'long',day:'numeric',weekday:'long'}).format(new Date())} · 我的工作空间</span><h1>我的待办 {pendingCount!==undefined&&<small style={{fontSize:14}}>未完成 {pendingCount}</small>}</h1><p>把每一次客户联系，<strong>推进到下一步。</strong></p></div><div className="mt-header-actions">{createTask&&<button className="primary" onClick={()=>createTask(day)}>＋ 新建待办</button>}<button onClick={()=>setMore(true)}>更多</button><button onClick={()=>void refresh()}><RefreshCw size={16}/> 刷新待办</button></div></header>
+ <header className="mt-hero"><div><span className="mt-eyebrow">{new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',month:'long',day:'numeric',weekday:'long'}).format(new Date())} · 我的工作空间</span><h1>我的待办 {pendingCount!==undefined&&<small style={{fontSize:14}}>未完成 {pendingCount}</small>}</h1><p>把每一次客户联系，<strong>推进到下一步。</strong></p></div><div className="mt-header-controls"><div className="mt-header-actions">{createTask&&<button className="primary" onClick={()=>createTask(day)}>＋ 新建待办</button>}<button onClick={()=>setMore(true)}>更多</button><button className="mt-refresh-button" disabled={refreshing} aria-busy={refreshing} onClick={()=>void refreshList()}><RefreshCw size={16}/> {refreshing?'刷新中…':'刷新待办'}</button></div>{refreshTasks&&<small className="mt-refresh-feedback" role="status" data-error={!refreshing&&failedSections.length>0}>{refreshMessage}</small>}</div></header>
  <div className="mt-layout"><div className="mt-main"><section className="mt-panel mt-task-paper"><div className="mt-panel-title"><h2><ClipboardList size={21}/> 客户跟进</h2><button type="button" onClick={schedule}>＋ 安排客户跟进</button><span>{shown.length} 项当前安排</span></div>
  <div className="mt-toolbar"><label><Search size={16}/><input aria-label="搜索跟进客户" placeholder="搜索客户、联系人" value={query} onChange={e=>setQuery(e.target.value)}/></label><select aria-label="筛选跟进状态" value={filter} onChange={e=>setFilter(e.target.value)}>{['全部','已逾期','跟进日期待核','今日到期','3 天内到期','7 天内到期','后续跟进','待定'].map(s=><option key={s}>{s}</option>)}</select><select aria-label="按事由筛选" value={reasonFilter} onChange={e=>setReasonFilter(e.target.value)}>{['全部事由',...reasons,'未分类'].map(v=><option key={v}>{v}</option>)}</select>{selectedDate&&<button onClick={()=>setSelectedDate('')}>清除 {selectedDate.slice(5)}</button>}</div>
  <div className="mt-task-scroll">{groups.map(g=>{const list=shown.filter(g.match);return <details className={'mt-group '+g.tone} key={g.name} open={g.tone==='urgent'||filter!=='全部'||!!query||!!selectedDate}><summary><span>{g.name}</span><small>{list.length} 项</small></summary>{list.map(r=><article className="mt-task" key={r.customer.id}><button className="mt-complete" aria-label={'完成跟进：'+r.customer.company_name} title="记录沟通结果并安排下一步" onClick={()=>start(r,'complete')}><Check size={15}/></button><div className="mt-task-body"><button className="mt-customer followup-identity" onClick={()=>openCustomer(r.customer)}>{present(r).label}<ArrowUpRight size={13}/></button><FollowupLines brief={present(r)}/>{r.emails.length>0&&<small className="followup-reason">有未回复来信 {r.emails.length} 封</small>}<details className="mt-evidence"><summary>查看沟通与来源</summary><p>{r.latest?.date||'暂无日期'} · {r.latest?.content||'暂无沟通记录'}</p><small>来源：{r.source}</small><p>{present(r).full}</p>{r.dateReview&&<p>原日期后已有 {r.reviewDate} 的人工沟通，请核对安排；原事项尚未确认完成。</p>}{r.customer.followup_date_placeholder&&<p>占位日期不参与提醒。</p>}{r.emails.map(e=><button key={e.id} onClick={()=>openEmail(e)}>邮件待核 · {e.subject}</button>)}</details></div><button className={'mt-due '+g.tone} onClick={()=>start(r,'reschedule')} title="修改或核对跟进日期">{r.dateReview?'待核日期':r.days===0?'今天':r.days===null?'安排日期':r.date?.slice(5)}<small>{r.status}</small><small>编辑安排</small></button></article>)}{!list.length&&<p className="mt-empty">{g.tone==='urgent'?'当前没有到期待处理的跟进。':'暂无符合条件的安排。'}</p>}</details>})}

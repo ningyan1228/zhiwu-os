@@ -122,3 +122,15 @@
 @media (max-width: 390px) {
   .daily-task-manager-actions { grid-column: 1 / -1; grid-row: 3; justify-content: flex-end; }
 }
+
+.my-tasks .mt-hero { flex-wrap: wrap; gap: 8px 16px; }
+.mt-header-controls { max-width: 100%; margin-inline-start: auto; }
+.my-tasks .mt-header-actions { flex-wrap: wrap; justify-content: flex-end; }
+.mt-refresh-feedback { display: block; margin-top: 4px; text-align: end; color: var(--ui-muted); font-size: 12px; }
+.mt-refresh-feedback:empty { margin: 0; }
+.mt-refresh-feedback[data-error="true"] { color: var(--ui-text); }
+.mt-refresh-button[aria-busy="true"] { cursor: progress; }
+@media (prefers-reduced-motion: no-preference) {
+  .mt-refresh-button[aria-busy="true"] svg { animation: mt-refresh-spin 0.9s linear infinite; }
+  @keyframes mt-refresh-spin { to { transform: rotate(1turn); } }
+}
