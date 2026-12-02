@@ -1,4 +1,6 @@
 import { ArticleDocuments, IndustryDocumentsProvider } from './IndustryDocuments'
+import { ArrowUpRight } from 'lucide-react'
+import { industrySources } from './industrySources'
 import { useEffect, useState, type ReactNode, createContext, useContext } from 'react'
 import { supabase } from './knowledge-generated/lib/supabase'
 
@@ -69,7 +71,25 @@ export function EditorialCopy({id,title,summary,preview,creating=false,onDone}:{
   const [draft,edit]=useState<Copy|null>(creating?{title,summary}:null)
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
-  if(!draft)return <><div className="editorial-title"><h2>{value.title}</h2><button disabled={!context.owner} onClick={()=>{edit({...value});setError('')}} aria-label={`编辑情报：${value.title}`}>编辑</button></div><p style={{whiteSpace:'pre-wrap'}}>{context.rows[key] || !preview ? value.summary : <><span className="editorial-full-summary">{value.summary}</span><span className="editorial-brief-summary">{preview}</span></>}</p><ArticleDocuments articleId={key}/></>
+  if (!draft) {
+    const manual = value.createdAt ? industrySources(value.summary) : null
+    return <>
+      <div className="editorial-title">
+        <h2>{value.title}</h2>
+        <button type="button" disabled={!context.owner} onClick={() => { edit({ ...value }); setError('') }} aria-label={`编辑情报：${value.title}`}>编辑</button>
+      </div>
+      <p className="editorial-summary">{context.rows[key] || !preview
+        ? manual?.body ?? value.summary
+        : <><span className="editorial-full-summary">{value.summary}</span><span className="editorial-brief-summary">{preview}</span></>}
+      </p>
+      {!!manual?.links.length && <div className="editorial-source-links" aria-label="情报来源">
+        {manual.links.map((url, index) => <a className="editorial-source-link" key={url} href={url} target="_blank" rel="noopener noreferrer">
+          {manual.links.length === 1 ? '查看原文' : `查看原文 ${index + 1}`} <ArrowUpRight size={14} aria-hidden="true"/>
+        </a>)}
+      </div>}
+      <ArticleDocuments articleId={key}/>
+    </>
+  }
   return <form className="editorial-form" style={{display:'grid',gap:10}} onSubmit={async e=>{
     e.preventDefault()
     if(!supabase||busy)return
