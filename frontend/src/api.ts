@@ -88,7 +88,7 @@ export const api = {
   reminders: () => request<import('./followupModel').ReminderSnapshot>('/api/followup-reminders').then(data=>({...data,customers:data.customers.map(c=>({...c,...asCustomer(c)}))})),
   saveReminder: (payload: Record<string,unknown>) => request('/api/followup-reminders/save',{method:'POST',body:JSON.stringify(payload)}),
   onlineRecords: (resource:string) => request<Record<string, any>[]>(`/api/online-records/${resource}`),
-  editOnlineRecord: (resource:string,id:string,changes:Record<string,unknown>,expected:Record<string,unknown>) => request<Record<string, any>>(`/api/online-records/${resource}/${id}`,{method:'PATCH',body:JSON.stringify({changes,expected})}),
+  editOnlineRecord: <T = Record<string, any>>(resource:string,id:string,changes:Record<string,unknown>,expected:Record<string,unknown>) => request<T>(`/api/online-records/${resource}/${id}`,{method:'PATCH',body:JSON.stringify({changes,expected})}),
   customers: () => request<Customer[]>('/api/customers').then(rows => rows.map(asCustomer)),
   archivedCustomers: () => request<{id:string;company_name:string;contact_person:string;archived_at:string}[]>('/api/archived-customers'),
   archiveCustomer: (id:string,archived:boolean) => request<Customer>(`/api/customers/${id}/archive`,{method:'POST',body:JSON.stringify({archived})}),
