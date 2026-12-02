@@ -1069,7 +1069,6 @@ function LoginFrame({ children }: { children: ReactNode }) {
         <h1>外贸工作台</h1>
         <p>集中管理客户跟进、产品资料和业务项目。</p>
       </div>
-      <div className="login-coastal-image" aria-hidden="true"/>
     </section>
     <section className="login-form-wrap" aria-label="账号登录">{children}</section>
   </main>
