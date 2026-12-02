@@ -27,10 +27,98 @@
   white-space: nowrap;
   justify-self: end;
 }
-.daily-task-list { margin:12px 24px; padding:18px; border-radius:16px;background:var(--ui-surface);color:var(--ui-text) }
-.daily-task-list header,.daily-task-list article { display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:7px 0 }
-.daily-task-list header,.daily-task-list article>button:first-child { margin-inline-end:auto }
-.daily-task-list article { border-top:1px solid var(--ui-line) }
 .followup-reason { font-size:12px;color:var(--ui-muted);margin:6px 0 }
 .followup-reason span { color:var(--mt-accent) }
 .my-tasks .mt-toolbar { flex-wrap:wrap }
+
+.daily-task-manager {
+  margin: 12px 30px;
+  padding: 16px 20px 4px;
+  border: 1px solid var(--ui-line);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--ui-surface) 86%, transparent);
+  backdrop-filter: blur(18px);
+  box-shadow: 0 8px 28px #28305708;
+  color: var(--ui-text);
+}
+.daily-task-manager-head,
+.daily-task-manager-heading,
+.daily-task-manager-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.daily-task-manager-head { justify-content: space-between; flex-wrap: wrap; padding-bottom: 12px; }
+.daily-task-manager-heading > svg { color: var(--ui-accent); flex: none; }
+.daily-task-manager-heading h2 { margin: 0; font-size: 17px; }
+.daily-task-manager-heading span { margin-left: 2px; color: var(--ui-muted); font-size: 12px; white-space: nowrap; }
+.daily-task-manager-filters {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  background: var(--ui-soft);
+}
+.daily-task-manager button {
+  color: var(--ui-text);
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 7px;
+  font: inherit;
+  cursor: pointer;
+}
+.daily-task-manager button:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
+.daily-task-manager button:disabled { opacity: .55; cursor: wait; }
+.daily-task-manager-filters button { padding: 5px 10px; color: var(--ui-muted); font-size: 12px; }
+.daily-task-manager-filters button[aria-pressed="true"] {
+  color: var(--ui-accent);
+  background: var(--ui-surface);
+  border-color: var(--ui-line);
+  font-weight: 600;
+}
+.daily-task-manager-rows { list-style: none; margin: 0; padding: 0; }
+.daily-task-manager-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content max-content;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 0;
+  border-top: 1px solid var(--ui-line);
+}
+.daily-task-manager button.daily-task-manager-name {
+  justify-self: start;
+  padding: 4px 2px;
+  text-align: start;
+  line-height: 1.45;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.daily-task-manager-name:hover { color: var(--ui-accent); text-decoration: underline; }
+.daily-task-manager-date {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--ui-muted);
+  font-variant-numeric: tabular-nums;
+}
+.daily-task-manager-actions { gap: 4px; }
+.daily-task-manager-actions button { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 5px 8px; font-size: 12px; }
+.daily-task-manager-actions button:hover:not(:disabled) { background: var(--ui-soft); }
+.daily-task-manager-actions button.daily-task-manager-complete { color: var(--ui-accent); border-color: var(--ui-line); background: var(--ui-tint); }
+.daily-task-manager-actions button.daily-task-manager-remove { color: var(--ui-muted); }
+.daily-task-manager-actions button.daily-task-manager-remove:hover:not(:disabled) { color: var(--ui-text); }
+.daily-task-manager-empty, .daily-task-manager-error { margin: 0; padding: 13px 0; border-top: 1px solid var(--ui-line); font-size: 13px; }
+.daily-task-manager-empty { color: var(--ui-muted); }
+@media (max-width: 680px) {
+  .daily-task-manager { margin: 12px; padding: 12px 14px 3px; }
+  .daily-task-manager-row { grid-template-columns: minmax(0, 1fr) max-content; gap: 3px 8px; }
+  .daily-task-manager-date { grid-column: 1; grid-row: 2; }
+  .daily-task-manager-actions { grid-column: 2; grid-row: 1 / span 2; }
+}
+@media (max-width: 390px) {
+  .daily-task-manager-actions { grid-column: 1 / -1; grid-row: 3; justify-content: flex-end; }
+}

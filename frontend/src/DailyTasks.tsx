@@ -1,20 +1,67 @@
 import {useEffect,useState} from 'react'
 import {createPortal} from 'react-dom'
+import {CalendarDays, Check, ClipboardList, Pencil, RotateCcw, Trash2} from 'lucide-react'
 import {api} from './api'
 import type {Task} from './types'
 
 export const externalName=(text='')=>/^未建卡客户：([^\n]+)(?:\n|$)/.exec(text)?.[1]||''
-export function TaskList({tasks,pick,changed}:{tasks:Task[];pick:(t:Task)=>void;changed:()=>Promise<void>}) {
-  const [filter,setFilter]=useState('Pending'),[error,setError]=useState(''),[busy,setBusy]=useState(false)
-  const pending=tasks.filter(t=>t.status!=='Completed').length
-  async function act(t:Task,remove:boolean){
-    if(busy||remove&&!window.confirm('删除待办「'+t.title+'」？'))return
-    setBusy(true);setError('')
-    try{if(remove)await api.removeTask(t.id);else await api.updateTaskStatus(t.id,t.status==='Completed'?'Pending':'Completed');await changed()}
-    catch(e){setError(e instanceof Error?e.message:'操作失败，请刷新核对')}finally{setBusy(false)}
+const taskStatusFilters = [
+  { value: 'Pending', label: '未完成', empty: '暂无未完成事项' },
+  { value: 'Completed', label: '已完成', empty: '暂无已完成事项' },
+  { value: 'all', label: '全部', empty: '暂无待办事项' },
+] as const
+
+export function TaskList({ tasks, pick, changed }: { tasks: Task[]; pick: (task: Task) => void; changed: () => Promise<void> }) {
+  const [filter, setFilter] = useState<(typeof taskStatusFilters)[number]>(taskStatusFilters[0])
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const pending = tasks.filter(task => task.status !== 'Completed').length
+  const visible = tasks.filter(task => filter.value === 'all' || task.status === filter.value)
+
+  async function act(task: Task, remove: boolean) {
+    if (busy || (remove && !window.confirm('删除待办「' + task.title + '」？'))) return
+    setBusy(true)
+    setError('')
+    try {
+      if (remove) await api.removeTask(task.id)
+      else await api.updateTaskStatus(task.id, task.status === 'Completed' ? 'Pending' : 'Completed')
+      await changed()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : '操作失败，请刷新后核对。')
+    } finally {
+      setBusy(false)
+    }
   }
-  return <section className="mt-panel daily-task-list"><header><h2>待办事项 · 未完成 {pending}</h2><select aria-label="待办状态" value={filter} onChange={e=>setFilter(e.target.value)}><option value="Pending">未完成</option><option value="Completed">已完成</option><option value="all">全部</option></select></header>
-  {error&&<p role="alert">{error}</p>}{tasks.filter(t=>filter==='all'||t.status===filter).map(t=><article key={t.id}><button onClick={()=>pick(t)}>{t.title}</button><small>{t.task_date}</small><button disabled={busy} onClick={()=>void act(t,false)}>{t.status==='Completed'?'重新打开':'完成'}</button><button disabled={busy} onClick={()=>void act(t,true)}>删除</button></article>)}</section>
+
+  return <section className="daily-task-manager" aria-labelledby="daily-task-manager-title">
+    <div className="daily-task-manager-head">
+      <div className="daily-task-manager-heading">
+        <ClipboardList size={19} aria-hidden="true"/>
+        <h2 id="daily-task-manager-title">待办事项</h2>
+        <span>{pending} 项未完成</span>
+      </div>
+      <div className="daily-task-manager-filters" role="group" aria-label="待办状态">
+        {taskStatusFilters.map(item =>
+          <button key={item.value} type="button" aria-pressed={item === filter} onClick={() => setFilter(item)}>{item.label}</button>
+        )}
+      </div>
+    </div>
+    {error && <p className="daily-task-manager-error" role="alert">{error}</p>}
+    {visible.length > 0 ? <ul className="daily-task-manager-rows">{visible.map(task => {
+      const completed = task.status === 'Completed'
+      return <li key={task.id} className="daily-task-manager-row">
+        <button type="button" className="daily-task-manager-name" onClick={() => pick(task)}>{task.title}</button>
+        <time dateTime={task.task_date} className="daily-task-manager-date" aria-label={'计划日期 ' + task.task_date}><CalendarDays size={14} aria-hidden="true"/>{task.task_date}</time>
+        <div className="daily-task-manager-actions">
+          <button type="button" onClick={() => pick(task)} aria-label={'编辑 ' + task.title}><Pencil size={14} aria-hidden="true"/>编辑</button>
+          <button type="button" className="daily-task-manager-complete" disabled={busy} onClick={() => void act(task, false)}>
+            {completed ? <RotateCcw size={14} aria-hidden="true"/> : <Check size={15} aria-hidden="true"/>}{completed ? '重新打开' : '完成'}
+          </button>
+          <button type="button" className="daily-task-manager-remove" disabled={busy} aria-label={'删除 ' + task.title} title="删除待办" onClick={() => void act(task, true)}><Trash2 size={15} aria-hidden="true"/></button>
+        </div>
+      </li>
+    })}</ul> : <p className="daily-task-manager-empty">{filter.empty}</p>}
+  </section>
 }
 export function TaskEditor({task,close,changed}:{task:Task;close:()=>void;changed:()=>Promise<void>}){
   const [busy,setBusy]=useState(false),[error,setError]=useState('')
