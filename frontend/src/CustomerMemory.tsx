@@ -30,7 +30,7 @@ const latestRecordDate = (customer: Customer, followups: Followup[]) => {
 const followupTimeLabel = (date?: string | null) => {
   if (!isDate(date) || date === '—') return { text: '未设置跟进日期', tone: 'unset' }
   const gap = Math.round((Date.parse(date!) - Date.parse(todayText())) / 86400000)
-  if (gap < 0) return { text: `已逾期 ${Math.abs(gap)} 天 · ${date}`, tone: 'overdue' }
+  if (gap < 0) return { text: '', tone: 'overdue' }
   if (gap === 0) return { text: `今天跟进 · ${date}`, tone: 'today' }
   return { text: `${gap} 天后 · ${date}`, tone: 'upcoming' }
 }
@@ -299,7 +299,7 @@ export function MemoryCRM({ data, projects, emails, activity, setActivity, mailR
         {dayActivity ? <DayActivitySummary key={selectedDay} activity={dayActivity}/> : <div className="crm-next">{status&&<p>{status}</p>}<p title={nextAction}>下一步 · {nextAction||'尚未安排'}</p>{latest&&<span>最近沟通 · {latest.date.slice(0,10)}</span>}</div>}
         <footer className="crm-card-footer">
           <div className="crm-card-footer-main">
-            <div className={`crm-due ${schedule.tone}`}>{dayActivity&&<span>当前排期</span>}<time>{effectiveFollowupDate(customer)||(schedule.tone==='closed'?'—':'未排期')}</time><span>{schedule.tone==='overdue'?schedule.text.split(' · ')[0]:schedule.tone==='today'?'今天跟进':schedule.tone==='unset'?'等待安排':schedule.text.split(' · ')[0]}</span></div>
+            <div className={`crm-due ${schedule.tone==='overdue'?'':schedule.tone}`}>{dayActivity&&<span>当前排期</span>}<time>{effectiveFollowupDate(customer)||(schedule.tone==='closed'?'—':'未排期')}</time>{schedule.text&&<span>{schedule.tone==='today'?'今天跟进':schedule.tone==='unset'?'等待安排':schedule.text.split(' · ')[0]}</span>}</div>
             <div className="crm-row-actions"><button onClick={()=>addFollowup(customer)}>记进展</button><button aria-label={`修改 ${customer.company_name} 的记忆名`} title="修改记忆名" onClick={()=>setEditing(editing===customer.id?null:customer.id)}>···</button></div>
           </div>
           {editing===customer.id&&<form className="crm-alias-editor" onSubmit={e=>{e.preventDefault();save(customer.id,String(new FormData(e.currentTarget).get('alias')||'').trim(),!!pref?.pinned)}}><label>显示记忆名<input name="alias" aria-label="显示记忆名" maxLength={60} defaultValue={memoryName}/></label><button type="submit">保存</button>{pref?.alias&&<button type="button" onClick={()=>save(customer.id,'',!!pref?.pinned)}>恢复默认</button>}<button type="button" onClick={()=>setEditing(null)}>取消</button></form>}

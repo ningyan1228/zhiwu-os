@@ -40,7 +40,7 @@ const kindLabel: Record<EvidenceKind, string> = { email: '邮件事实', followu
 function dateStatus(value?: string | null) {
   if (!validDate(value)) return { label: '未设置跟进日', tone: 'unset' }
   const difference = Math.round((Date.parse(value!) - Date.parse(today())) / 86400000)
-  if (difference < 0) return { label: `已逾期 ${Math.abs(difference)} 天`, tone: 'overdue' }
+  if (difference < 0) return { label: displayDate(value), tone: 'scheduled' }
   if (difference === 0) return { label: '今天要跟进', tone: 'today' }
   return { label: `${difference} 天后跟进`, tone: 'upcoming' }
 }
@@ -81,7 +81,7 @@ function LineFacts({ line, onEvidence }: { line: BusinessLine; onEvidence: () =>
       <div><small>要什么产品</small><b>{line.productLabel}</b><span>{line.project ? `项目：${line.project.project_name}` : '来源：客户档案'}</span></div>
       <div><small>用在哪</small><b>{line.application}</b><span>阶段：{chineseStage[line.project?.stage || line.customer.customer_stage] || line.project?.stage || line.customer.customer_stage}</span></div>
       <div className="map-risk"><small>现在卡在哪里</small><b>{line.progress}</b><button onClick={onEvidence}><FileText size={14}/> 查看证据 {line.evidence.length}</button></div>
-      <div className="map-next"><small>下一步做什么</small><b>{line.nextAction}</b><span className={`map-due ${due.tone}`}>{due.label} · {displayDate(line.nextDate)}</span></div>
+      <div className="map-next"><small>下一步做什么</small><b>{line.nextAction}</b><span className={`map-due ${due.tone}`}>{due.label}{due.tone!=='scheduled'&&' · '+displayDate(line.nextDate)}</span></div>
     </div>
   </>
 }
@@ -122,7 +122,7 @@ export function BusinessMap({ customers, products, projects, followups, emails, 
   const visibleLines = lines.filter(matches).sort((a, b) => (a.nextDate || '9999-12-31').localeCompare(b.nextDate || '9999-12-31'))
   const evidenceLines = evidenceFilter === 'all' ? visibleLines : visibleLines.map(line => ({ ...line, evidence: line.evidence.filter(item => item.kind === evidenceFilter) })).filter(line => line.evidence.length)
   const totalEvidence = lines.reduce((sum, line) => sum + line.evidence.length, 0)
-  const priorityLines = lines.filter(line => validDate(line.nextDate) && line.nextDate <= today()).length
+  const priorityLines = lines.filter(line => validDate(line.nextDate) && line.nextDate === today()).length
   const groupedProducts = Array.from(new Map(visibleLines.map(line => [line.product?.id || line.productLabel, { label: line.productLabel, product: line.product, lines: visibleLines.filter(candidate => (candidate.product?.id || candidate.productLabel) === (line.product?.id || line.productLabel)) }])).values())
   const chronology = visibleLines.flatMap(line => line.evidence.map(event => ({ ...event, line }))).filter(event => evidenceFilter === 'all' || event.kind === evidenceFilter).sort((a, b) => (b.date || '').localeCompare(a.date || ''))
 
@@ -133,7 +133,7 @@ export function BusinessMap({ customers, products, projects, followups, emails, 
     </div>
 
     <div className="map-metrics">
-      <div><Users/><b>{customers.length}</b><span>客户</span></div><div><Package/><b>{lines.length}</b><span>客户产品线</span></div><div className={priorityLines ? 'attention' : ''}><AlertTriangle/><b>{priorityLines}</b><span>今天/逾期需跟进</span></div><div><FileText/><b>{totalEvidence}</b><span>已关联证据</span></div>
+      <div><Users/><b>{customers.length}</b><span>客户</span></div><div><Package/><b>{lines.length}</b><span>客户产品线</span></div><div className={priorityLines ? 'attention' : ''}><AlertTriangle/><b>{priorityLines}</b><span>今天需跟进</span></div><div><FileText/><b>{totalEvidence}</b><span>已关联证据</span></div>
     </div>
 
     <div className="map-guide"><b>使用方式：</b><span>先选视图，再点“查看证据”。客户说过什么、我方记录过什么、哪个项目在推进，都会展开显示。</span></div>
