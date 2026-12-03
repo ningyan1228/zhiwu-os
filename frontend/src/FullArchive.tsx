@@ -1,4 +1,3 @@
-import { CustomerOwnership } from './OwnershipPanel'
 import { archiveObject, archivePackage } from './archiveResponse'
 import { useEffect, useState } from 'react'
 import { connectKnowledge } from './KnowledgeSession'
@@ -52,24 +51,23 @@ async function download(snapshot:Row,kind:'md'|'json'){
 }
 export function ArchivePanel({view,customers,openCustomer,customer}:{view:string;customers:Customer[];openCustomer?:(c:Customer)=>void;customer?:Customer}){
  const {archive,error,retry}=useArchive(),[query,setQuery]=useState(''),[downloadError,setDownloadError]=useState('')
- if(error)return <section className="full-archive"><p role="alert">完整档案：{error}</p><p>历史档案暂时无法读取；下方实时 CRM 独立加载，不会用旧快照覆盖当前客户记录。</p><button onClick={retry}>重新读取档案</button></section>
+ if(error)return <section className="full-archive"><p role="alert">完整档案：{error}</p><p>历史档案暂时无法读取；可重试读取该历史版本。</p><button onClick={retry}>重新读取档案</button></section>
  if(!archive)return <p className="full-archive" role="status">正在核对完整档案版本…</p>
  const {data,snapshot}=archive,cid=customer?sourceId(customer):undefined
  if(customer&&!cid)return null
- const records:Row[]=data.customers,byId=new Map<string,Row>(records.map(r=>[r.customer_id,r])),current=cid?byId.get(cid):null
+ const records:Row[]=data.customers,byId=new Map<string,Row>(records.map(r=>[r.customer_id,r]))
  const relevant=(rows:Row[])=>rows.filter(r=>!cid||r.customer_id===cid)
  const label=(r:Row)=>{const c=byId.get(r.customer_id);return display(c?`${c.name} · ${r.product || r.product_text || c.product_text}`:r.name||r.title||'未归属记录')}
  const link=(r:Row)=>{const c=customers.find(c=>sourceId(c)===r.customer_id);return <button className="archive-customer" onClick={()=>c&&openCustomer?.(c)} disabled={!c||!openCustomer}>{label(r)}</button>}
  const matches=(r:Row)=>display(r).toLocaleLowerCase().includes(query.toLocaleLowerCase())||label(r).toLocaleLowerCase().includes(query.toLocaleLowerCase())
  const list=(title:string,rows:Row[],render:(r:Row)=>React.ReactNode,expanded=false)=><details open={expanded}><summary>{title} · {rows.length}</summary>{rows.filter(matches).map((r,i)=><article key={r.event_id||r.summary_id||r.task_id||r.customer_id||i}>{r.customer_id&&link(r)}{render(r)}</article>)}</details>
  const field=(title:string,value:unknown)=><p><strong>{title}：</strong>{display(value??'待确认')}</p>
- return <section className="full-archive" aria-label="同版本完整客户档案">
-  <div className="archive-heading"><div><b>{customer?'完整客户档案':'全量业务档案'} · {display(data.package_date)}</b><small>资料整理日，不代表实际联系日；既有业务记录及历史继续保留。</small></div><div><button onClick={()=>{void download(snapshot,'md').catch(e=>setDownloadError(e.message))}}>完整 MD</button><button onClick={()=>{void download(snapshot,'json').catch(e=>setDownloadError(e.message))}}>原始 JSON</button><button onClick={retry}>刷新档案</button></div></div>
+ return <section className="full-archive" aria-label="历史导入资料">
+  <div className="archive-heading"><div><b>{customer?'客户历史':'全量历史资料'} · {display(data.package_date)}</b><small>资料整理日，不代表实际联系日；既有业务记录及历史继续保留。</small></div><div><button onClick={()=>{void download(snapshot,'md').catch(e=>setDownloadError(e.message))}}>完整 MD</button><button onClick={()=>{void download(snapshot,'json').catch(e=>setDownloadError(e.message))}}>原始 JSON</button><button onClick={retry}>刷新档案</button></div></div>
   {downloadError&&<p role="alert">{downloadError}</p>}
-  {current&&<><p className="archive-current">{display(current.current_status)}</p>{field('下一步',current.next_action)}{field('待核与冲突',current.pending)}</>}
-  <input aria-label="搜索完整档案" value={query} onChange={e=>setQuery(e.target.value)} placeholder="搜索客户、产品、历史或待核事项…"/>
-  {(view==='crm'||view==='projects'||view==='business-map'||view==='detail')&&list('客户当前档案',relevant(records),r=><>{customers.filter(c=>sourceId(c)===r.customer_id).map(c=><CustomerOwnership key={c.id} customer={c}/>)}{field('关注产品',r.product_text)}{field('当前进度',r.current_status)}{field('下一步',r.next_action)}{field('待核事项',r.pending)}<details><summary>联系方式与完整字段</summary><pre>{display(r)}</pre></details></>)}
-  {(view==='tasks'||view==='calendar'||view==='detail')&&list('待核任务与建议安排',relevant(data.proposed_tasks||[]),r=><>{field('下一步',r.action)}{field('优先级',r.priority)}{field('建议时机',r.suggested_timing)}{field('已确认期限',r.actual_due_date||'未排期；不是客户承诺')}</>,view==='tasks')}
+  <input aria-label="搜索历史导入资料" value={query} onChange={e=>setQuery(e.target.value)} placeholder="搜索客户、产品或历史事项…"/>
+  {view==='ledger'&&list('导入客户索引',records,r=><>{field('关注产品',r.product_text)}{field('导入时待核事项',r.pending)}</>)}
+  {(view==='tasks'||view==='calendar')&&list('历史安排',relevant(data.proposed_tasks||[]),r=><>{field('历史事项',r.action)}{field('原期限',r.actual_due_date)}</>)}
   {(view==='quotes'||view==='detail')&&list('历史报价与付款依据',relevant(data.quote_summaries||[]),r=><>{field('金额及条款原记录',r.amount_and_terms_text)}{field('依据与限制',r.evidence_and_limitations)}<small>历史摘要，不是新报价或已接受订单；原报价版本保持独立。</small></>,view==='quotes')}
   {(view==='commitments'||view==='detail')&&list('约定、付款与寄样待核',relevant(data.commitments||[]),r=><>{field('事项',r.content)}{field('原记录日期',r.scheduled_date||r.estimated_date||r.tentative_date)}{field('确认情况',r.status)}<small>预约、预计与意向分别保留，不能据日期已过认定完成。</small></>)}
   {(view==='products'||view==='relationships')&&list('产品画像与供货边界',data.products||[],r=><><b>{display(r.family)} · {display(r.grade_text)}</b>{field('应用',r.application)}{field('对应客户',r.customer_text)}{field('核实边界',r.verification_note)}</>)}
@@ -77,7 +75,16 @@ export function ArchivePanel({view,customers,openCustomer,customer}:{view:string
   {(view==='mail'||view==='inquiries'||view==='detail')&&list('询盘完整原记录',relevant(data.inquiries||[]),r=><><p>资料中的发送状态与邮箱实际记录分别保留，差异待核；本次未重新读取实时邮箱。</p><pre>{display(r)}</pre></>,view==='inquiries')}
   {(view==='mail'||view==='detail')&&list('邮件客户别名与关联依据',relevant(data.email_customer_alias_rules||[]),r=><pre>{display(r)}</pre>)}
   {(view==='mail'||view==='detail'||view==='projects')&&list('有日期的证据时间线',relevant(data.activities||[]),r=><>{field('原日期',r.event_date)}{field('内容',r.summary)}<details><summary>完整证据字段</summary><pre>{display(r)}</pre></details></>)}
-  {(view==='detail'||view==='crm')&&list('全部历史原文',relevant(data.customer_histories||[]),r=><>{Object.entries(r).filter(([k])=>k.endsWith('_markdown')).map(([k,v])=><details key={k}><summary>{k.match(/\d{4}_\d{2}_\d{2}/)?.[0].replaceAll('_','-')} 历史快照</summary><pre>{display(v)}</pre></details>)}<details><summary>历史更新与记录口径</summary><pre>{display(r.updates)}</pre>{field('保留原则',r.history_policy)}</details></>)}
+  {(view==='detail'||view==='ledger')&&list('全部历史原文',relevant(data.customer_histories||[]),r=><>{Object.entries(r).filter(([k])=>k.endsWith('_markdown')).map(([k,v])=><details key={k}><summary>{k.match(/\d{4}_\d{2}_\d{2}/)?.[0].replaceAll('_','-')} 历史快照</summary><pre>{display(v)}</pre></details>)}<details><summary>历史更新与记录口径</summary><pre>{display(r.updates)}</pre>{field('保留原则',r.history_policy)}</details></>)}
   {(!customer&&['crm','imports'].includes(view))&&<details><summary>未归属线索、缺项与原始数据范围</summary><pre>{display({unassigned_lines:data.unassigned_lines,development_targets:data.development_targets,pesticide_requirements:data.pesticide_requirements,coverage_gaps:data.coverage_gaps})}</pre><p>历史结构化数据及完整快照可在完整 MD、原始 JSON 中逐字下载查看。</p></details>}
  </section>
+}
+
+export function LazyArchive(props: Parameters<typeof ArchivePanel>[0]) {
+  const [opened,setOpened] = useState(false)
+  if (props.customer && !sourceId(props.customer)) return null
+  return <details className="customer-history-archive" onToggle={event=>setOpened(event.currentTarget.open)}>
+    <summary>历史导入资料（2026-11-24）</summary>
+    {opened&&<ArchivePanel {...props}/>}
+  </details>
 }

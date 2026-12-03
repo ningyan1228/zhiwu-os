@@ -1,7 +1,7 @@
 import type { ReminderRow } from './followupModel'
 import { customerIdentity } from './customerIdentity'
 
-export type FollowupFields = { side?: 'us' | 'customer'; status?: string; action?: string; waitingSince?: string; incomingDate?: string }
+export type FollowupFields = { side?: 'us' | 'customer'; status?: string; action?: string; waitingSince?: string; incomingDate?: string; recordDate?: string }
 const marker = '\n【待办摘要】'
 
 export function parseFollowupReason(raw?: string | null): { reason: string; fields: FollowupFields } {
@@ -29,13 +29,16 @@ export function followupBrief(row: ReminderRow, incoming?: string, today?: strin
   const identity = customerIdentity(row.customer)
   const full = reason.replace(/^【[^】]+】/, '').trim() || row.next
   const actionText = row.next || ''
-  const customerWaiting = /^(?:等客户|等待客户|待客户)/.test(full)
-  const ownerWaiting = /^(?:等我方|我方待|等确认|样品(?:仍)?未寄|尚未寄样)/.test(full)
-  const actionClause = full.match(/下一步[：:]\s*([^；;。\n｜]+)/)?.[1] || actionText.match(/下一步[：:]\s*([^；;。\n｜]+)/)?.[1] || actionText.split(/[；;。\n｜]/)[0]
-  const action = fields.action || (/样品(?:仍)?未寄.*(?:运单|单号)/.test(full + actionText) ? '寄样并告知运单号' : actionClause && actionClause.length <= 76 && actionClause !== '尚未记录下一步' ? actionClause : '查看沟通记录，确认下一步')
-  const side = fields.side || (customerWaiting ? 'customer' : ownerWaiting ? 'us' : undefined)
-  const summary = fields.status || (customerWaiting || ownerWaiting ? full.split(/[；;。\n｜]/)[0].replace(/^(?:等待?客户|待客户|等我方|我方待|等确认)[：:]?/, '') : '')
-  const since = dateKey(fields.waitingSince)
+  const action = actionText || '尚未记录下一步'
+  const summary = row.latest?.content?.trim().split(/[\n]/)[0] || ''
+  const applies = row.latest && (fields.recordDate
+    ? fields.recordDate === row.latest.date
+    : row.customer.next_action?.join('；').trim() === actionText)
+  const waitingText = summary || (applies ? full : '')
+  const customerWaiting = /^(?:等客户|等待客户|待客户)/.test(waitingText)
+  const ownerWaiting = /^(?:等我方|我方待|样品(?:仍)?未寄|尚未寄样)/.test(waitingText)
+  const side = (applies ? fields.side : undefined) || (customerWaiting ? 'customer' : ownerWaiting ? 'us' : undefined)
+  const since = dateKey((applies && fields.waitingSince) || (side && row.latest?.date) || '')
   const age = today && since ? Math.floor((Date.parse(today) - Date.parse(since)) / 86400000) : -1
   const status = side === 'customer' ? `等客户：${summary || '等待客户反馈'}` : side === 'us' ? `等我方：${summary || '处理下一步'}` : summary || '待核对当前进展和责任方'
   const incomingDate = [dateKey(incoming || row.latestIncoming), dateKey(fields.incomingDate)].sort().at(-1) || ''

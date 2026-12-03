@@ -1,6 +1,17 @@
-import {staffLabel} from './mailIdentity'
+import {staffIdentity,staffLabel} from './mailIdentity'
+import type { Customer } from './types'
 
 export const ownershipPrefix = 'business-attribution:v1:'
+export const primaryMailboxPrefix = 'contact-mailbox:'
+export const workMailboxes = ['zhiwu@neonliontech.com','zhiwu@neonlion.cn','peter@neonliontech.com','info@neonlion.cn'] as const
+export function primaryContactMailbox(customer: Pick<Customer,'customer_tags'>) {
+  return workMailboxes.find(email=>customer.customer_tags?.includes(primaryMailboxPrefix+email))
+}
+export function contactMailboxes(customer: Pick<Customer,'customer_tags'|'contact_mailboxes'>) {
+  const primary = primaryContactMailbox(customer)
+  const addresses = [primary, ...attribution(customer).source_emails || [], ...customer.contact_mailboxes || []]
+  return [...new Set(addresses.filter((email): email is string => !!email && !!staffIdentity(email)))]
+}
 export type Attribution = {
   business_owner?: 'peter' | 'zhiwu'; development_owner?: 'peter' | 'zhiwu'
   current_owner?: 'peter' | 'zhiwu' | null; followup_person?: 'peter' | 'zhiwu' | null
