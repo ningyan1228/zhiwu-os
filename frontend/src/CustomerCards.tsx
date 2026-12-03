@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowUpRight, Building2, CalendarDays } from 'lucide-react'
+import { ArrowUpRight, CalendarDays } from 'lucide-react'
 import { customerIdentity, known } from './customerIdentity'
 import { contactMailboxes, primaryContactMailbox } from './customerOwnership'
 import { staffIdentity, staffLabel } from './mailIdentity'
@@ -23,11 +23,27 @@ export function CustomerContact({ customer }: { customer: Customer }) {
 
 export function CustomerCover({ customer }: { customer: Customer }) {
   const identity = customerIdentity(customer)
-  const family = /(?:肥料|包膜|fertili[sz]er|urea)/i.test(identity.product) ? 'granules' : /(?:亚麻油|\bELO\b)/i.test(identity.product) ? 'linseed' : /(?:钛白|titanium)/i.test(identity.product) ? 'pigment' : ''
-  return <div className={`customer-card-cover ${family ? 'has-image' : ''}`}>
-      {family ? <img src={`${import.meta.env.BASE_URL}material-covers/${family}.jpg`} alt="" loading="lazy"/> : <Building2 aria-hidden="true" size={35}/>}
-      <span>{identity.country}</span>{family && <small>材料示意图</small>}
+  const coverDirectory = `${import.meta.env.BASE_URL}material-covers/`
+  const family = coverFamily(identity.product)
+  return <div className="customer-card-cover">
+    <img src={`${coverDirectory}${family}.jpg`} alt="" loading="lazy" decoding="async"
+      onError={({currentTarget})=>{
+        const fallback = coverDirectory + 'general.jpg'
+        if (currentTarget.getAttribute('src') !== fallback) currentTarget.src = fallback
+      }}/>
+    <span>{identity.country}</span>
+    <small>{family === 'general' ? '通用示意图' : '材料示意图'}</small>
   </div>
+}
+
+function coverFamily(product: string) {
+  if (/亚麻油|linseed|\bELO\b/i.test(product)) return 'linseed'
+  if (/钛白|二氧化钛|titanium dioxide|\bTYR[- ]?\d/i.test(product)) return 'pigment'
+  if (/肥料|包膜肥|fertili[sz]er|coated urea/i.test(product)) return 'granules'
+  if (/\b(?:PHA|PLA|P34HB|PHBV|PHB)\b|聚乳酸|聚羟基脂肪酸/i.test(product)) return 'biopolymer'
+  if (/\b(?:CPP|CPO|MCPP)\b|聚烯烃|氯化聚丙烯|\bNL[- ]?(?:200[- ]?25|8260|H[- ]?860|W[- ]?1201)\b/i.test(product)) return 'polyolefin'
+  if (/农药|制剂|杀菌剂|除草剂|pesticide|agrochemical|formulation/i.test(product)) return 'formulations'
+  return 'general'
 }
 
 export function CustomerCard({ row, open }: { row: ReminderRow; open: (customer: Customer) => void }) {

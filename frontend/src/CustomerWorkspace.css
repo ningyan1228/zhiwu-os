@@ -1,11 +1,11 @@
 .customer-workspace {
-  --cw-bg: #f5f5f7;
+  --cw-bg: #effaf7;
   --cw-card: #fff;
   --cw-ink: #1d1d1f;
   --cw-muted: #595961;
   --cw-line: #dedee2;
   --cw-link: #0066cc;
-  --cw-control: #e9e9ee;
+  --cw-control: #f8fffe;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   color: var(--cw-ink);
 }
@@ -28,6 +28,25 @@ html[data-theme="dark"] .customer-workspace {
   border-radius: 14px;
   background: var(--cw-control);
 }
+html:not([data-theme="dark"]) .app-shell main.customer-view {
+  background: linear-gradient(116deg,#d9f6ed 0%,#eaf7ff 56%,#e6e9ff 100%) !important;
+  --ui-bg: #effaf7;
+}
+html:not([data-theme="dark"]) main.customer-view :is(.customer-ledger,.customer-detail-page,.crm-workspace,.mail-page,.mt-hero) {
+  background: transparent;
+}
+html:not([data-theme="dark"]) .app-shell main.customer-view .followup-board.my-tasks {
+  background: transparent !important;
+}
+html:not([data-theme="dark"]) .app-shell main.customer-view .crm-client-row:hover {
+  background: #f7fffc;
+}
+html:not([data-theme="dark"]) main.customer-view .customer-tabs {
+  background: rgb(255 255 255 / 62%);
+  border: 1px solid rgb(255 255 255 / 76%);
+  backdrop-filter: blur(18px);
+}
+html:not([data-theme="dark"]) main.customer-view .mt-hero::after { content: none; }
 .customer-tabs button {
   min-height: 40px;
   padding: 0 17px;
@@ -103,18 +122,18 @@ html[data-theme="dark"] .customer-workspace {
 }
 .customer-card-cover {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 76px;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+  height: clamp(132px,13vw,180px);
   position: relative;
-  padding: 16px 20px;
-  background: var(--cw-control);
+  padding: 14px 18px;
+  background: #d9ede9;
   color: var(--cw-muted);
   font-weight: 600;
 }
-.customer-card-cover.has-image { height: 136px; align-items: end; justify-content: space-between; }
 .customer-card-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.customer-card-cover.has-image :is(span,small) { z-index: 1; padding: 5px 9px; border-radius: 7px; color: white; background: #1d1d1fce; }
+.customer-card-cover :is(span,small) { z-index: 1; padding: 5px 9px; border-radius: 7px; color: white; background: #15252edb; }
 .customer-gallery-content { display: flex; flex-direction: column; flex: 1; gap: 7px; padding: 20px; overflow-wrap: anywhere; }
 .customer-gallery-content h2 { margin: 0; font-size: 22px; line-height: 1.25; }
 .customer-gallery-content p { margin: 0; line-height: 1.45; }
