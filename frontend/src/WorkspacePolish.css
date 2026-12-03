@@ -1,4 +1,51 @@
 /* Shared visual rhythm: quiet surfaces, clear hierarchy, compact controls. */
+.crm-activity-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 12px 22px;
+  border-bottom: 1px solid var(--ui-line);
+  color: var(--ui-muted);
+  font-size: 13px;
+}
+.crm-activity-controls label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px }
+.app-shell .crm-activity-controls input,
+.app-shell .crm-activity-controls > button {
+  box-sizing: border-box;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--ui-line);
+  border-radius: 8px;
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font: inherit;
+}
+.app-shell .crm-activity-controls input { max-width: 100%; color-scheme: light }
+[data-theme="dark"] .app-shell .crm-activity-controls input { color-scheme: dark }
+.crm-activity-controls > small { flex-basis: 100% }
+.crm-day-record {
+  min-width: 0;
+  padding: 10px 12px;
+  background: var(--ui-soft);
+  border-radius: 9px;
+  overflow-wrap: anywhere;
+}
+.crm-day-tags { display: flex; gap: 6px; flex-wrap: wrap }
+.crm-day-tags span {
+  background: var(--ui-tint);
+  color: var(--ui-accent);
+  border-radius: 5px;
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.crm-day-record p { margin: 7px 0 0; font-size: 13px; line-height: 1.6; white-space: pre-line }
+.crm-day-record p b { margin-right: 4px }
+.crm-day-record :is(small,details) { display: block; margin-top: 8px; color: var(--ui-muted); font-size: 12px }
+.crm-day-record summary { cursor: pointer }
+.crm-day-record ul { margin: 8px 0 0; padding-inline-start: 18px }
+@media(max-width:600px) { .crm-activity-controls { padding: 12px 14px } }
 .crm-heading-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap;justify-content:flex-end}.crm-heading-actions .online-edit-entry{margin:0;font-size:12px;min-height:38px;border-color:var(--ui-line);background:var(--ui-surface);color:var(--ui-muted)}
 .app-shell{font-family:Inter,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;font-size:14px;line-height:1.55}
 .app-shell :is(h1,h2,h3,h4,p,span,b,strong,small,dt,dd,td,th,label,a){font-family:inherit}

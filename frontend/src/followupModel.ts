@@ -1,11 +1,43 @@
-import type { Customer, Followup, MailEmail } from './types'
+import type { Customer, Followup, MailActivityItem, MailEmail } from './types'
 export type ReminderCustomer=Customer & {followup_revision?:number;followup_closed?:boolean;followup_reason?:string|null;followup_source?:string|null;followup_date_placeholder?:boolean}
 export type ReminderFollowup=Followup & {created_at?:string;channel?:string;email_id?:string}
 export type ReminderSnapshot={latest_incoming?:Record<string,string>;customers:ReminderCustomer[];followups:ReminderFollowup[];emails:MailEmail[];mail_baseline:string;mailboxes:{id:string;email:string;key:string}[];mail_sync:{status:string;last_sync_time?:string}[]}
-export const reminderToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
+const dayFormat = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'})
+export const reminderToday=()=>dayFormat.format(new Date())
 export function validDay(value?:string|null){return !!value&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&!Number.isNaN(Date.parse(value))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value}
+const isManualFollowup=(f:ReminderFollowup)=>!f.content.startsWith('邮件自动归档：')&&!f.content.startsWith('资料补充：')&&f.channel!=='archive_evidence'&&f.channel!=='archive_snapshot'
+const recentFollowupFirst=(a:ReminderFollowup,b:ReminderFollowup)=>b.date.localeCompare(a.date)||(b.created_at||'').localeCompare(a.created_at||'')||(b.id||'').localeCompare(a.id||'')
 export function latestManualFollowup(customerId:string, followups:ReminderFollowup[]){
- return followups.filter(f=>f.customer_id===customerId&&validDay(f.date)&&!f.content.startsWith('邮件自动归档：')&&!f.content.startsWith('资料补充：')&&f.channel!=='archive_evidence'&&f.channel!=='archive_snapshot').sort((a,b)=>b.date.localeCompare(a.date)||(b.created_at||'').localeCompare(a.created_at||'')||(b.id||'').localeCompare(a.id||''))[0]
+ return followups.filter(f=>f.customer_id===customerId&&validDay(f.date)&&isManualFollowup(f)).sort(recentFollowupFirst)[0]
+}
+
+export type CustomerDayFilter = 'all' | 'contacted' | 'progress'
+export type CustomerDayActivity = { contacted: boolean; progress: ReminderFollowup[]; received: number; sent: number }
+export function customerActivityForDay(data: ReminderSnapshot, day: string, emails: MailActivityItem[]) {
+  const activity = new Map<string,CustomerDayActivity>()
+  if (!validDay(day)) return activity
+  for (const customer of data.customers) {
+    activity.set(customer.id, { contacted: customer.last_contact_date===day, progress: [], received:0, sent:0 })
+  }
+  for (const record of data.followups) {
+    const item = activity.get(record.customer_id)
+    if (!item || record.date!==day) continue
+    if (isManualFollowup(record) && record.content.trim()) {
+      item.progress.push(record)
+      item.contacted = true
+    } else if (record.email_id && record.content.startsWith('邮件自动归档：')) {
+      item.contacted = true
+    }
+  }
+  for (const email of emails) {
+    const item = email.customer_id && activity.get(email.customer_id)
+    const time = Date.parse(email.received_at)
+    if (!item || email.direction==='unverified' || !Number.isFinite(time) || dayFormat.format(time)!==day) continue
+    item.contacted = true
+    item[email.direction] += 1
+  }
+  for (const item of activity.values()) item.progress.sort(recentFollowupFirst)
+  return activity
 }
 export function customerPlan(customer:Customer,followups:ReminderFollowup[]){
  const latest=latestManualFollowup(customer.id,followups)

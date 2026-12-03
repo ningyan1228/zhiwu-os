@@ -1,4 +1,3 @@
-import { DailyMailView } from './DailyMailView'
 import { CustomerMailHistory } from './CustomerMailHistory'
 import { CustomerContact } from './CustomerCards'
 import { InquiryCustomerContext } from './InquiryCustomerLink'
@@ -15,7 +14,7 @@ import { ImportHelp } from './ImportHelp'
 import { FollowupBoard } from './FollowupBoard'
 import { ReminderCalendar } from './ReminderCalendar'
 import { OperationalRecordEditor, salesOrderFields, supplierDocumentFields } from './OperationalRecordEditor'
-import { customerPlan, effectiveFollowupDate, reminderRows, type ReminderSnapshot } from './followupModel'
+import { customerPlan, effectiveFollowupDate, reminderRows, type CustomerDayFilter, type ReminderSnapshot } from './followupModel'
 import { TradeDashboard } from './TradeDashboard'
 import { OnlineRecords } from './OnlineEditing'
 import { ArchivedFollowups, ArchivedProducts, ProductArchiveButton, RecordArchiveButton, resolveProductId } from './RecordArchives'
@@ -49,8 +48,8 @@ const isKnowledgeRoute = () => knowledgeRoutes.includes(window.location.hash.sli
 const crmRouteId = () => window.location.hash.match(/^#work\/crm\/([0-9a-f-]{36})$/i)?.[1]
 const workRoute = () => window.location.hash.startsWith('#work/') ? window.location.hash.slice(6).split('/')[0] : ''
 
-const customerViews = [['tasks','待办'],['crm','客户库'],['business-map','地图'],['mail','邮件']] as const
-const customerView = (view: string) => customerViews.some(([key])=>key===view)
+const customerViews = [['tasks','待办'],['crm','客户库'],['business-map','地图']] as const
+const customerView = (view: string) => view==='mail'||customerViews.some(([key])=>key===view)
 const oldLedgerRoute = () => /^#(?:work\/ledger|market-intelligence\/follow-up)(?:[/?]|$)/.test(location.hash)
 type View = 'knowledge' | 'dashboard' | 'crm' | 'business-map' | 'commitments' | 'suppliers' | 'mail' | 'products' | 'relationships' | 'quotes' | 'projects' | 'tasks' | 'calendar' | 'imports'
 type CrmFilter = 'all' | 'incomplete' | 'overdue'
@@ -175,7 +174,7 @@ function App() {
   const [mailStatus, setMailStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [mailRefresh, setMailRefresh] = useState(0)
   const [mailActivityRevision,setMailActivityRevision] = useState(0)
-  const [mailMode,setMailMode] = useState<'daily'|'all'>('daily')
+  const [customerActivity,setCustomerActivity] = useState<{date:string;filter:CustomerDayFilter}>({date:'',filter:'all'})
   const [emailSync, setEmailSync] = useState<EmailSync>({ status: 'Not configured', total_synced: 0, last_sync_time: null })
   const [mailbox, setMailbox] = useState<MailboxAccount>({ label: '当前邮件中心', email_address: null, is_active: false, configured: false })
   useEffect(() => {
@@ -546,20 +545,12 @@ function App() {
       {['quotes','calendar','commitments','products','relationships','projects','imports'].includes(view)&&<ArchivePanel view={view} customers={customers} openCustomer={openCustomer}/>}
       {view==='knowledge'&&location.hash.startsWith('#inquiries')&&<LazyArchive view="inquiries" customers={customers} openCustomer={openCustomer}/>}
       {view === 'crm' && (crmLoading || crmError || !crmLoaded) && <section className="full-archive" aria-label="实时 CRM 读取状态"><p role={crmError?'alert':'status'}>{crmLoading ? '正在读取实时客户与跟进记录…' : crmError || '客户尚未读取完成。'}{!crmLoaded ? ' 尚未取得客户数量。' : ' 已保留最近成功读取的客户记录。'}</p><button disabled={crmLoading} onClick={()=>void loadReminders()}>重新读取实时客户</button></section>}
-      {view === 'crm' && crmLoaded && <MemoryCRM actions={<ArchivedCustomers/>} data={sharedCustomerData} projects={projects} emails={emails} refresh={()=>loadReminders(true)} historical={<LazyArchive view="ledger" customers={customers} openCustomer={openCustomer}/>} open={openCustomer} create={() => setModal('customer')} addFollowup={customer => { openCustomer(customer); setDetailEdit('complete') }} />}
+      {view === 'crm' && crmLoaded && <MemoryCRM actions={<ArchivedCustomers/>} data={sharedCustomerData} projects={projects} emails={emails} activity={customerActivity} setActivity={setCustomerActivity} mailRevision={mailRefresh+mailActivityRevision} refresh={()=>loadReminders(true)} historical={<LazyArchive view="ledger" customers={customers} openCustomer={openCustomer}/>} open={openCustomer} create={() => setModal('customer')} addFollowup={customer => { openCustomer(customer); setDetailEdit('complete') }} />}
       {view === 'business-map' && <Suspense fallback={<p className="page">正在打开客户地图…</p>}><CustomerFootprints customers={customers} followups={followupRows} openCustomer={openCustomer} refresh={loadReminders} tools={<><details><summary>业务明细与证据</summary><BusinessMap customers={customers} products={products} projects={projects} followups={followupRows} emails={emails} tasks={tasks} timelineEvents={timelineEvents} openCustomer={openCustomer} openEmail={openEmail} openProject={setSelectedProject}/></details></>}/></Suspense>}
       {view === 'commitments' && <TradeCommitmentLedger commitments={tradeCommitments} customers={customers} projects={projects} products={products} create={async payload => { const created = await api.createTradeCommitment(payload); setTradeCommitments(current => [created, ...current]) }} update={async (id, payload) => { const updated = await api.updateTradeCommitment(id, payload); setTradeCommitments(current => current.map(item => item.id === id ? updated : item)) }} />}
       {['crm','business-map','projects','mail','products'].includes(view)&&<details className="audit-provenance"><summary>统计口径与数据来源</summary><p>{({crm:'来源：工作站 CRM。单位：客户记录；按当前账号可见范围及页面搜索筛选。', 'business-map':'来源：工作站 CRM；按客户记录展示，与公开客户开发库分开。',projects:'来源：项目记录。单位：商机；同一客户可有多个商机，不能与客户数直接比较。',tasks:'来源：CRM、邮件及已保存任务。报价与样品按客户阶段统计；待处理邮件包含 unread、linked、followup_created；新线索为未关联客户的 new_lead 邮件。它们不是今天必须完成的任务数。',mail:'来源：邮件中心。单位：封；按页面状态筛选，不等于客户数或跟进任务数。',products:'来源：工作站产品画像。单位：画像记录；与技术资料页的产品类别数不同。'} as Record<string,string>)[view]}</p></details>}
       {view === 'suppliers' && <SupplierCenter suppliers={suppliers} links={supplierLinks} rfqs={supplierRfqs} insights={supplierInsights} open={setSelectedSupplier} edit={supplier => { setEditingSupplier(supplier); setSupplierModal('edit') }} remove={archiveSupplier} create={() => setSupplierModal('create')} link={() => setSupplierModal('link')} createRfq={() => setSupplierModal('rfq')} />}
-      {view==='mail'&&<>
-        <nav className="customer-workspace customer-tabs" aria-label="邮件查看方式">
-          <button aria-pressed={mailMode==='daily'} aria-current={mailMode==='daily'?'page':undefined} onClick={()=>setMailMode('daily')}>按日往来</button>
-          <button aria-pressed={mailMode==='all'} aria-current={mailMode==='all'?'page':undefined} onClick={()=>setMailMode('all')}>全部邮件</button>
-        </nav>
-        {mailMode==='daily'
-          ? <DailyMailView customers={customers} reminders={sharedReminderRows} revision={mailRefresh+mailActivityRevision} openCustomer={openCustomer} openEmail={async id=>openEmail(await api.email(id))}/>
-          : <MailCenter emails={emails} sync={emailSync} mailbox={mailbox} readStatus={mailStatus} refresh={() => {setMailRefresh(value => value + 1);void loadReminders()}} customers={customers} projects={projects} products={products} open={openEmail} />}
-      </>}
+      {view==='mail'&&<MailCenter emails={emails} sync={emailSync} mailbox={mailbox} readStatus={mailStatus} refresh={() => {setMailRefresh(value => value + 1);void loadReminders()}} customers={customers} projects={projects} products={products} open={openEmail} />}
       {view === 'imports' && <ImportInbox customers={customers} afterApplied={async () => { const [customerRows, productRows, loadedFollowups, loadedProjects, taskRows, events, supplierRows, links, rfqs, insights] = await Promise.all([api.customers(), api.products(), api.followups(), api.projects(), api.tasks(), api.timeline(), api.suppliers(), api.supplierProjectLinks(), api.supplierRfqs(), api.supplierInsights()]); setCustomers(customerRows); setProducts(productRows); setFollowupRows(loadedFollowups); setProjects(loadedProjects); setTasks(taskRows); setTimelineEvents(events); setSuppliers(supplierRows); setSupplierLinks(links); setSupplierRfqs(rfqs); setSupplierInsights(insights);setProductCustomerRelations(await api.productCustomerRelations()) }} />}
       {view === 'products' && <Products products={products} archived={archivedProducts} refreshProducts={refreshProducts} customers={customers} relations={productCustomerRelations} projects={projects} followups={followupRows} emails={emails} tasks={tasks} timelineEvents={timelineEvents} create={() => setModal('product')} edit={product => { setSelectedProduct(product); setModal('product-edit') }} history={product => { setHistoryProduct(product); setModal('product-history') }} />}
       {view === 'relationships' && <RelationshipMatrix products={products} archived={archivedProducts} customers={customers} projects={projects} relations={productCustomerRelations} openCustomer={openCustomer} linkCustomer={setRelationProduct} relationSaved={saved => setProductCustomerRelations(rows => rows.map(row => row.id === saved.id ? saved : row))} />}

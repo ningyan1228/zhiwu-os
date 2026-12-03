@@ -2,11 +2,11 @@ import { CustomerContact, CustomerCover } from './CustomerCards'
 import { businessPerson, contactMailboxes } from './customerOwnership'
 import { CustomerOwnership } from './OwnershipPanel'
 import { customerIdentity, known } from './customerIdentity'
-import { customerFollowupClosed, followupAssessment, customerPlan, latestManualFollowup, effectiveFollowupDate, reminderRows, reminderToday, type ReminderRow, type ReminderSnapshot } from './followupModel'
+import { customerActivityForDay, customerFollowupClosed, followupAssessment, customerPlan, latestManualFollowup, effectiveFollowupDate, reminderRows, reminderToday, validDay, type CustomerDayActivity, type CustomerDayFilter, type ReminderRow, type ReminderSnapshot } from './followupModel'
 import { followupBrief } from './followupBrief'
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api } from './api'
-import type { Customer, Project, Product, Followup, MailEmail } from './types'
+import type { Customer, Project, Product, Followup, MailActivityItem, MailEmail } from './types'
 import './customer-memory.css'
 
 export const chineseStage: Record<string, string> = { New: '新线索', Inquiry: '询盘', Quoted: '已报价', Sample: '寄样中', Negotiation: '谈判中', Won: '已成交', Lost: '已流失', 'New Inquiry': '新询盘', 'Technical Discussion': '技术沟通', Quotation: '报价沟通', 'Sample Payment': '样品付款沟通', 'Sample Payment Pending': '等待样品付款', 'Technical Testing': '技术测试', 'Technical Confirmation': '技术确认', 'Maintain Relationship': '关系维护' }
@@ -89,12 +89,48 @@ type MemoryCRMProps = {
   data: ReminderSnapshot
   projects: Project[]
   emails: MailEmail[]
+  activity: { date: string; filter: CustomerDayFilter }
+  setActivity: (value: MemoryCRMProps['activity']) => void
+  mailRevision: number
   open: (customer: Customer) => void
   create: () => void
   addFollowup: (customer: Customer) => void
   refresh: () => Promise<void>
 }
-export function MemoryCRM({ data, projects, emails, open, create, addFollowup, actions, historical, refresh }: MemoryCRMProps) {
+const activityFilters: ReadonlyArray<readonly [CustomerDayFilter, string]> = [
+  ['all','当天全部'], ['contacted','有联系'], ['progress','有进度更新'],
+]
+
+function matchesActivity(activity: CustomerDayActivity | undefined, filter: CustomerDayFilter) {
+  if (!activity) return false
+  if (filter==='contacted') return activity.contacted
+  if (filter==='progress') return activity.progress.length>0
+  return activity.contacted || activity.progress.length>0
+}
+
+function DayActivitySummary({ activity }: { activity: CustomerDayActivity }) {
+  const [latest,...older] = activity.progress
+  return <section className="crm-day-record" aria-label="当天活动">
+    <div className="crm-day-tags">
+      {activity.contacted&&<span>有联系</span>}
+      {latest&&<span>有进度更新</span>}
+    </div>
+    {latest ? <>
+      <p><b>当天进展</b> {latest.content}</p>
+      {latest.next_action?.trim()&&<p><b>当天约定</b> {latest.next_action}</p>}
+    </> : <p>当天有联系记录，尚未记录进度。</p>}
+    {older.length>0&&<details>
+      <summary>当天另有 {older.length} 条进度记录</summary>
+      <ul>{older.map(record=><li key={record.id}>
+        <p>{record.content}</p>
+        {record.next_action?.trim()&&<p><b>当天约定</b> {record.next_action}</p>}
+      </li>)}</ul>
+    </details>}
+    {activity.received+activity.sent>0&&<small>已关联邮件 · 收 {activity.received} 封 · 发 {activity.sent} 封</small>}
+  </section>
+}
+
+export function MemoryCRM({ data, projects, emails, activity, setActivity, mailRevision, open, create, addFollowup, actions, historical, refresh }: MemoryCRMProps) {
   const { customers, followups } = data
   const rowsByCustomer = useMemo(()=>new Map(reminderRows(data, undefined, true).map(row=>[row.customer.id,row])),[data])
   const storageKey = `zhiwu-customer-memory:${sessionStorage.getItem('zhiwu-account-email') || 'local'}`
@@ -110,6 +146,23 @@ export function MemoryCRM({ data, projects, emails, open, create, addFollowup, a
   const [selectedIds,setSelectedIds]=useState<string[]>([])
   const [archiving,setArchiving]=useState(false)
   const [archiveNotice,setArchiveNotice]=useState('')
+  const [dayMail,setDayMail] = useState<{date:string; emails:MailActivityItem[]; error:boolean}>()
+  const selectedDay = activity.date
+  useEffect(()=>{
+    if (!validDay(selectedDay)) return
+    let current = true
+    const end = new Date(selectedDay+'T00:00:00Z')
+    end.setUTCDate(end.getUTCDate()+1)
+    setDayMail(undefined)
+    api.dailyEmailActivity(end.toISOString().slice(0,10),1).then(result=>{
+      if (current) setDayMail({date:selectedDay,emails:result.emails,error:false})
+    }).catch(()=>{
+      if (current) setDayMail({date:selectedDay,emails:[],error:true})
+    })
+    return ()=>{current=false}
+  },[selectedDay,mailRevision])
+  const dayResults = dayMail?.date===selectedDay ? dayMail : undefined
+  const activities = useMemo(()=>customerActivityForDay(data,selectedDay,dayResults?.emails||[]),[data,selectedDay,dayResults])
   const pageSize = 12
   const save = (id: string, alias: string, pinned: boolean) => {
     const next = { ...preferences, [id]: { alias, pinned } }
@@ -137,13 +190,20 @@ export function MemoryCRM({ data, projects, emails, open, create, addFollowup, a
       ...contactMailboxes(customer),...related.flatMap(project=>[project.product_code,readable(project.application),project.project_name])]
     return text.join(' ').toLowerCase().includes(search)
   })
-  const visible = matching.filter(customer=>matchesFilter(customer,filter)).sort(compare)
+  const datedMatching = selectedDay ? matching.filter(customer=>matchesActivity(activities.get(customer.id),activity.filter)) : matching
+  const visible = datedMatching.filter(customer=>matchesFilter(customer,filter)).sort(compare)
+  const dateCounts = selectedDay ? matching.filter(customer=>matchesFilter(customer,filter)) : []
   const totalPages = Math.max(1, Math.ceil(visible.length / pageSize))
   const currentPage = Math.min(page, totalPages)
   const pageCustomers = visible.slice((currentPage - 1) * pageSize, currentPage * pageSize)
 
   const archiveTargets = filter==='company-review' ? visible.filter(customer=>selectedIds.includes(customer.id)) : []
   function resetPage() {setPage(1);setSelectedIds([])}
+  function changeDay(date: string) {
+    setActivity({date,filter:'all'})
+    setFilter('all')
+    resetPage()
+  }
   async function archiveSelected() {
     if (!archiveTargets.length || archiving) return
     const names = archiveTargets.map(customer=>customerIdentity(customer).name)
@@ -171,7 +231,7 @@ export function MemoryCRM({ data, projects, emails, open, create, addFollowup, a
       <div className="crm-controls">
         <nav aria-label="客户跟进筛选" className="crm-filters">
           {customerFilters.map(([id,label])=><button key={id} disabled={archiving} aria-pressed={filter===id} onClick={()=>{setFilter(id);resetPage()}}>
-            {label}<span>{matching.filter(customer=>matchesFilter(customer,id)).length}</span>
+            {label}<span>{datedMatching.filter(customer=>matchesFilter(customer,id)).length}</span>
           </button>)}
         </nav>
         <div className="crm-tools">
@@ -193,6 +253,20 @@ export function MemoryCRM({ data, projects, emails, open, create, addFollowup, a
           </select>
         </div>
       </div>
+      <section className="crm-activity-controls" aria-label="按日查看客户活动">
+        <label>活动日期 <input aria-label="客户活动日期" type="date" value={selectedDay} max={todayText()} disabled={archiving}
+          onInput={e=>{const day=e.currentTarget.value;if (!day || (validDay(day)&&day<=todayText())) changeDay(day)}}/></label>
+        <button type="button" disabled={archiving||selectedDay===todayText()} onClick={()=>changeDay(todayText())}>查看今日活动</button>
+        {selectedDay&&<>
+          <button type="button" disabled={archiving} onClick={()=>changeDay('')}>清除日期</button>
+          <nav className="crm-filters" aria-label="活动类型">{activityFilters.map(([id,label])=>
+            <button key={id} type="button" disabled={archiving} aria-pressed={activity.filter===id} onClick={()=>{setActivity({date:selectedDay,filter:id});resetPage()}}>
+              {label}<span>{dateCounts.filter(customer=>matchesActivity(activities.get(customer.id),id)).length}</span>
+            </button>)}</nav>
+          {!dayResults&&<small role="status">正在补读当天已关联邮件…</small>}
+          {dayResults?.error&&<small role="status">当天邮件暂未读到，已显示客户档案和跟进记录。</small>}
+        </>}
+      </section>
       {filter==='company-review'&&<div className="crm-archive-actions">
         <span>已选择 {archiveTargets.length} 家</span>
         <button type="button" disabled={archiving||!archiveTargets.length} onClick={()=>void archiveSelected()}>{archiving?'正在归档…':'归档所选客户'}</button>
@@ -206,6 +280,7 @@ export function MemoryCRM({ data, projects, emails, open, create, addFollowup, a
       const memoryName=pref?.alias||defaultMemoryName(customer,emails)
       const nextAction=row?.next || ''
       const status=row&&!customerFollowupClosed(customer)?followupBrief(row,row.latestIncoming,reminderToday()).status:schedule.tone==='closed'?'跟进已关闭':''
+      const dayActivity = selectedDay ? activities.get(customer.id) : undefined
       return <article className="crm-client-row" key={customer.id}>
         <CustomerCover customer={customer}/>
         {filter==='company-review'&&<label className="customer-card-select">
@@ -215,13 +290,13 @@ export function MemoryCRM({ data, projects, emails, open, create, addFollowup, a
         </label>}
         <div className="crm-identity"><button className="crm-pin" aria-pressed={!!pref?.pinned} aria-label={`${pref?.pinned?'取消置顶':'置顶'} ${customer.company_name}`} onClick={()=>save(customer.id,pref?.alias||'',!pref?.pinned)}>{pref?.pinned?'★':'☆'}</button><div><button className="crm-company" onClick={()=>open(customer)}>{customerIdentity(customer).label}</button><p>{memoryName}</p><CustomerContact customer={customer}/></div></div>
         <div className="crm-product"><span className="crm-stage">{chineseStage[customer.customer_stage]||customer.customer_stage}</span><p title={readable(customer.product_interest)}>{readable(customer.product_interest)}</p></div>
-        <div className="crm-next">{status&&<p>{status}</p>}<p title={nextAction}>下一步 · {nextAction||'尚未安排'}</p>{latest&&<span>最近沟通 · {latest.date.slice(0,10)}</span>}</div>
-        <div className={`crm-due ${schedule.tone}`}><time>{effectiveFollowupDate(customer)||(schedule.tone==='closed'?'—':'未排期')}</time><span>{schedule.tone==='overdue'?schedule.text.split(' · ')[0]:schedule.tone==='today'?'今天跟进':schedule.tone==='unset'?'等待安排':schedule.text.split(' · ')[0]}</span></div>
+        {dayActivity ? <DayActivitySummary activity={dayActivity}/> : <div className="crm-next">{status&&<p>{status}</p>}<p title={nextAction}>下一步 · {nextAction||'尚未安排'}</p>{latest&&<span>最近沟通 · {latest.date.slice(0,10)}</span>}</div>}
+        <div className={`crm-due ${schedule.tone}`}>{dayActivity&&<span>当前排期</span>}<time>{effectiveFollowupDate(customer)||(schedule.tone==='closed'?'—':'未排期')}</time><span>{schedule.tone==='overdue'?schedule.text.split(' · ')[0]:schedule.tone==='today'?'今天跟进':schedule.tone==='unset'?'等待安排':schedule.text.split(' · ')[0]}</span></div>
         <div className="crm-row-actions"><button onClick={()=>addFollowup(customer)}>记进展</button><button aria-label={`修改 ${customer.company_name} 的记忆名`} title="修改记忆名" onClick={()=>setEditing(editing===customer.id?null:customer.id)}>···</button></div>
         {editing===customer.id&&<form className="crm-alias-editor" onSubmit={e=>{e.preventDefault();save(customer.id,String(new FormData(e.currentTarget).get('alias')||'').trim(),!!pref?.pinned)}}><label>显示记忆名<input name="alias" aria-label="显示记忆名" maxLength={60} defaultValue={memoryName}/></label><button type="submit">保存</button>{pref?.alias&&<button type="button" onClick={()=>save(customer.id,'',!!pref?.pinned)}>恢复默认</button>}<button type="button" onClick={()=>setEditing(null)}>取消</button></form>}
       </article>
     })}</div>
-    {!visible.length&&<div className="crm-empty"><h2>没有符合条件的客户</h2><p>试试其他关键词，或切换到全部客户。</p><button onClick={()=>{setFilter('all');setQuery('');setPerson('all');setCountry('');resetPage()}}>显示全部客户</button></div>}
+    {!visible.length&&<div className="crm-empty"><h2>{selectedDay ? '这一天暂无符合筛选的客户活动' : '没有符合条件的客户'}</h2><button onClick={()=>{changeDay('');setQuery('');setPerson('all');setCountry('')}}>显示全部客户</button></div>}
     <footer className="crm-list-footer"><span>当前筛选 {visible.length} 位 · 第 {currentPage} / {totalPages} 页</span><nav aria-label="客户分页"><button disabled={currentPage===1} onClick={()=>setPage(Math.max(1,currentPage-1))}>← 上一页</button><button disabled={currentPage===totalPages} onClick={()=>setPage(Math.min(totalPages,currentPage+1))}>下一页 →</button></nav></footer>
     </div><p className="crm-source-note">下一步优先显示最新实际沟通的约定（按沟通日期，同日按录入时间）。补录旧记录不会覆盖新进展。占位日期不计提醒。</p>
     {historical}
