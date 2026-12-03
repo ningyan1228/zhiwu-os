@@ -63,7 +63,7 @@ export function chineseProduct(value?: string | null) {
 
 const primaryProductPrefix = 'primary-product:'
 const accountPrefix = 'identity-account:'
-export const internalCustomerTag = (tag: string) => tag.startsWith('archive-') || tag.startsWith(primaryProductPrefix) || tag.startsWith(accountPrefix)
+export const internalCustomerTag = (tag: string) => tag.startsWith('business-attribution:v1:') || tag.startsWith('archive-') || tag.startsWith(primaryProductPrefix) || tag.startsWith(accountPrefix)
 export const primaryProductTag = (tags: string[] | undefined, productId: string) =>
   [...(tags || []).filter(tag => !tag.startsWith(primaryProductPrefix)), primaryProductPrefix + (productId || 'none')]
 export const savedPrimaryProduct = (tags?: string[]) => tags?.find(tag => tag.startsWith(primaryProductPrefix))?.slice(primaryProductPrefix.length)

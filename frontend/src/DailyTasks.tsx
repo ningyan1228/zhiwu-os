@@ -1,3 +1,4 @@
+import { ownershipSummary } from './customerOwnership'
 import {useEffect,useState} from 'react'
 import {createPortal} from 'react-dom'
 import {CalendarDays, Check, ClipboardList, Pencil, RotateCcw, Trash2} from 'lucide-react'
@@ -52,7 +53,7 @@ export function TaskList({ tasks, customers = [], openCustomer, pick, changed }:
       const completed = task.status === 'Completed'
       const customer=customers.find(row=>row.id===task.customer_id)
       return <li key={task.id} className="daily-task-manager-row">
-        <button type="button" className="daily-task-manager-name" onClick={() => customer && openCustomer ? openCustomer(customer) : pick(task)}>{customer ? <>{customerIdentity(customer).label}<small>{task.title}</small></> : task.title}</button>
+        <button type="button" className="daily-task-manager-name" onClick={() => customer && openCustomer ? openCustomer(customer) : pick(task)}>{customer ? <>{customerIdentity(customer).label}<small>{task.title}</small><small>{ownershipSummary(customer)}</small></> : task.title}</button>
         <time dateTime={task.task_date} className="daily-task-manager-date" aria-label={'计划日期 ' + task.task_date}><CalendarDays size={14} aria-hidden="true"/>{task.task_date}</time>
         <div className="daily-task-manager-actions">
           <button type="button" onClick={() => pick(task)} aria-label={'编辑 ' + task.title}><Pencil size={14} aria-hidden="true"/>编辑</button>

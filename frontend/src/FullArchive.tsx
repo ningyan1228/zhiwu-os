@@ -1,3 +1,4 @@
+import { CustomerOwnership } from './OwnershipPanel'
 import { archiveObject, archivePackage } from './archiveResponse'
 import { useEffect, useState } from 'react'
 import { connectKnowledge } from './KnowledgeSession'
@@ -11,7 +12,7 @@ type Archive = { data: Row; snapshot: Row }
 let pending: Promise<Archive> | null = null
 let sessionKey = ''
 window.addEventListener('workspace-signout', () => { pending=null; sessionKey=''; window.dispatchEvent(new Event('archive-cleared')) })
-const display=(value:unknown):string => (typeof value==='string'?value:JSON.stringify(value,null,2) || '待确认').replaceAll('薛孝敏','同事')
+const display=(value:unknown):string => (typeof value==='string'?value:JSON.stringify(value,null,2) || '待确认').replaceAll('薛孝敏','同事：peter')
 const bytes=(value:string)=>Uint8Array.from(atob(value),c=>c.charCodeAt(0))
 export async function verifyArchive(value:string, expected:string){
  const raw=bytes(value), hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',raw))).map(b=>b.toString(16).padStart(2,'0')).join('')
@@ -67,7 +68,7 @@ export function ArchivePanel({view,customers,openCustomer,customer}:{view:string
   {downloadError&&<p role="alert">{downloadError}</p>}
   {current&&<><p className="archive-current">{display(current.current_status)}</p>{field('下一步',current.next_action)}{field('待核与冲突',current.pending)}</>}
   <input aria-label="搜索完整档案" value={query} onChange={e=>setQuery(e.target.value)} placeholder="搜索客户、产品、历史或待核事项…"/>
-  {(view==='crm'||view==='projects'||view==='business-map'||view==='detail')&&list('客户当前档案',relevant(records),r=><>{field('关注产品',r.product_text)}{field('当前进度',r.current_status)}{field('下一步',r.next_action)}{field('待核事项',r.pending)}<details><summary>联系方式与完整字段</summary><pre>{display(r)}</pre></details></>)}
+  {(view==='crm'||view==='projects'||view==='business-map'||view==='detail')&&list('客户当前档案',relevant(records),r=><>{customers.filter(c=>sourceId(c)===r.customer_id).map(c=><CustomerOwnership key={c.id} customer={c}/>)}{field('关注产品',r.product_text)}{field('当前进度',r.current_status)}{field('下一步',r.next_action)}{field('待核事项',r.pending)}<details><summary>联系方式与完整字段</summary><pre>{display(r)}</pre></details></>)}
   {(view==='tasks'||view==='calendar'||view==='detail')&&list('待核任务与建议安排',relevant(data.proposed_tasks||[]),r=><>{field('下一步',r.action)}{field('优先级',r.priority)}{field('建议时机',r.suggested_timing)}{field('已确认期限',r.actual_due_date||'未排期；不是客户承诺')}</>,view==='tasks')}
   {(view==='quotes'||view==='detail')&&list('历史报价与付款依据',relevant(data.quote_summaries||[]),r=><>{field('金额及条款原记录',r.amount_and_terms_text)}{field('依据与限制',r.evidence_and_limitations)}<small>历史摘要，不是新报价或已接受订单；原报价版本保持独立。</small></>,view==='quotes')}
   {(view==='commitments'||view==='detail')&&list('约定、付款与寄样待核',relevant(data.commitments||[]),r=><>{field('事项',r.content)}{field('原记录日期',r.scheduled_date||r.estimated_date||r.tentative_date)}{field('确认情况',r.status)}<small>预约、预计与意向分别保留，不能据日期已过认定完成。</small></>)}

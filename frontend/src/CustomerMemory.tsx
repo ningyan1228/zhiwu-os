@@ -1,3 +1,5 @@
+import { businessPerson, ownershipSummary } from './customerOwnership'
+import { CustomerOwnership } from './OwnershipPanel'
 import { customerIdentity } from './customerIdentity'
 import { followupAssessment, customerPlan, latestManualFollowup, effectiveFollowupDate, reminderToday } from './followupModel'
 import { useState, type ReactNode } from 'react'
@@ -41,7 +43,7 @@ export function MemorySummary({ customer, projects, products, followups }: Summa
   const nextAction = customerPlan(customer,followups).text
 
   return <section className="customer-memory-summary" aria-label="客户中文速记">
-    <dl>
+    <CustomerOwnership customer={customer}/><dl>
       <div><dt>关注什么产品</dt><dd>{customerIdentity(customer).product}</dd></div>
       <div><dt>用在哪</dt><dd>{readable(customer.application)}</dd></div>
       <div><dt>最近记录</dt><dd>{progress}<small>{validDate ? date.slice(0, 10) : '记录日期待补充'} · {latest ? '客户跟进记录' : '客户档案'}</small></dd></div>
@@ -71,6 +73,7 @@ export function MemoryCRM({ customers, projects, products, followups, emails, op
   const [sortBy, setSortBy] = useState<'next' | 'recent' | 'stale'>('next')
   const [page, setPage] = useState(1)
   const [filter,setFilter] = useState<'all'|'overdue'|'today'|'unset'|'review'>('all')
+  const [person,setPerson]=useState('all')
   const pageSize = 12
   const save = (id: string, alias: string, pinned: boolean) => {
     const next = { ...preferences, [id]: { alias, pinned } }
@@ -86,7 +89,7 @@ export function MemoryCRM({ customers, projects, products, followups, emails, op
     const nextB = effectiveFollowupDate(b) || '9999-12-31'
     return nextA.localeCompare(nextB) || (recentA || '0000-00-00').localeCompare(recentB || '0000-00-00')
   }
-  const visible = customers.filter(customer => filter==='all'||customerSchedule(customer,followups).tone===filter).filter(customer => `${preferences[customer.id]?.alias || ''} ${defaultMemoryName(customer, emails)} ${customerIdentity(customer).label} ${countryName(customer.country)} ${customer.contact_person} ${readable(customer.product_interest)} ${readable(customer.application)} ${projects.filter(item => item.customer_id === customer.id).map(item => `${item.product_code || ''} ${readable(item.application)} ${item.project_name}`).join(' ')}`.toLowerCase().includes(query.toLowerCase())).sort(compare)
+  const visible = customers.filter(c=>person==='all'||businessPerson(c)===person).filter(customer => filter==='all'||customerSchedule(customer,followups).tone===filter).filter(customer => `${preferences[customer.id]?.alias || ''} ${defaultMemoryName(customer, emails)} ${customerIdentity(customer).label} ${countryName(customer.country)} ${customer.contact_person} ${readable(customer.product_interest)} ${readable(customer.application)} ${projects.filter(item => item.customer_id === customer.id).map(item => `${item.product_code || ''} ${readable(item.application)} ${item.project_name}`).join(' ')}`.toLowerCase().includes(query.toLowerCase())).sort(compare)
   const totalPages = Math.max(1, Math.ceil(visible.length / pageSize))
   const currentPage = Math.min(page, totalPages)
   const pageCustomers = visible.slice((currentPage - 1) * pageSize, currentPage * pageSize)
@@ -96,7 +99,7 @@ export function MemoryCRM({ customers, projects, products, followups, emails, op
   return <section className="page memory-crm crm-workspace">
     <div className="crm-heading"><div><span className="crm-eyebrow">CUSTOMER WORKSPACE</span><h1>客户管理 <span>{customers.length}</span></h1><p>看清进展，安排下一次沟通。</p></div><div className="crm-heading-actions">{actions}<button className="primary" onClick={create}>＋ 新建客户</button></div></div>
     <div className="crm-workbench">
-    <div className="crm-controls"><nav aria-label="客户跟进筛选" className="crm-filters">{([['all','全部客户',customers.length],['overdue','待跟进',overdue],['review','日期待核',customers.filter(c=>customerSchedule(c,followups).tone==='review').length],['today','今天',today],['unset','未排期',customers.filter(c=>!effectiveFollowupDate(c)).length]] as const).map(([id,label,count])=><button key={id} aria-pressed={filter===id} onClick={()=>{setFilter(id);setPage(1)}}>{label}<span>{count}</span></button>)}</nav><div className="crm-tools"><input aria-label="搜索客户" value={query} onChange={e=>{setQuery(e.target.value);setPage(1)}} placeholder="搜索客户、联系人或产品…"/><select aria-label="客户排序" value={sortBy} onChange={e=>{setSortBy(e.target.value as typeof sortBy);setPage(1)}}><option value="next">跟进日期 · 最早优先</option><option value="recent">最近更新 · 最新优先</option><option value="stale">最近更新 · 最久优先</option></select></div></div>
+    <div className="crm-controls"><nav aria-label="客户跟进筛选" className="crm-filters">{([['all','全部客户',customers.length],['overdue','待跟进',overdue],['review','日期待核',customers.filter(c=>customerSchedule(c,followups).tone==='review').length],['today','今天',today],['unset','未排期',customers.filter(c=>!effectiveFollowupDate(c)).length]] as const).map(([id,label,count])=><button key={id} aria-pressed={filter===id} onClick={()=>{setFilter(id);setPage(1)}}>{label}<span>{count}</span></button>)}</nav><div className="crm-tools"><select aria-label="业务归属筛选" value={person} onChange={e=>{setPerson(e.target.value);setPage(1)}}><option value="all">全部业务归属</option><option value="peter">同事：peter · {customers.filter(c=>businessPerson(c)==='peter').length}</option><option value="zhiwu">Zhiwu · {customers.filter(c=>businessPerson(c)==='zhiwu').length}</option><option value="pending">归属待核实 · {customers.filter(c=>businessPerson(c)==='pending').length}</option></select><input aria-label="搜索客户" value={query} onChange={e=>{setQuery(e.target.value);setPage(1)}} placeholder="搜索客户、联系人或产品…"/><select aria-label="客户排序" value={sortBy} onChange={e=>{setSortBy(e.target.value as typeof sortBy);setPage(1)}}><option value="next">跟进日期 · 最早优先</option><option value="recent">最近更新 · 最新优先</option><option value="stale">最近更新 · 最久优先</option></select></div></div>
     {error&&<p role="alert" className="crm-feedback">{error}</p>}
     <div className="crm-column-head" aria-hidden="true"><span>客户 / 联系人</span><span>产品与阶段</span><span>下一步计划</span><span>跟进安排</span><span>操作</span></div>
     <div className="crm-rows">{pageCustomers.map(customer=>{
@@ -104,7 +107,7 @@ export function MemoryCRM({ customers, projects, products, followups, emails, op
       const memoryName=pref?.alias||defaultMemoryName(customer,emails)
       const nextAction=customerPlan(customer,followups).text
       return <article className="crm-client-row" key={customer.id}>
-        <div className="crm-identity"><button className="crm-pin" aria-pressed={!!pref?.pinned} aria-label={`${pref?.pinned?'取消置顶':'置顶'} ${customer.company_name}`} onClick={()=>save(customer.id,pref?.alias||'',!pref?.pinned)}>{pref?.pinned?'★':'☆'}</button><div><button className="crm-company" onClick={()=>open(customer)}>{customerIdentity(customer).label}</button><p>{memoryName}</p></div></div>
+        <div className="crm-identity"><button className="crm-pin" aria-pressed={!!pref?.pinned} aria-label={`${pref?.pinned?'取消置顶':'置顶'} ${customer.company_name}`} onClick={()=>save(customer.id,pref?.alias||'',!pref?.pinned)}>{pref?.pinned?'★':'☆'}</button><div><button className="crm-company" onClick={()=>open(customer)}>{customerIdentity(customer).label}</button><p>{memoryName}</p><small>{ownershipSummary(customer)}</small></div></div>
         <div className="crm-product"><span className="crm-stage">{chineseStage[customer.customer_stage]||customer.customer_stage}</span><p title={readable(customer.product_interest)}>{readable(customer.product_interest)}</p></div>
         <div className="crm-next"><p title={nextAction}>{nextAction||'尚未安排下一步'}</p>{latest&&<span>最近沟通 · {latest.date.slice(0,10)}</span>}</div>
         <div className={`crm-due ${schedule.tone}`}><time>{effectiveFollowupDate(customer)||'未排期'}</time><span>{schedule.tone==='overdue'?schedule.text.split(' · ')[0]:schedule.tone==='today'?'今天跟进':schedule.tone==='unset'?'等待安排':schedule.text.split(' · ')[0]}</span></div>

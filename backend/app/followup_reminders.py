@@ -5,6 +5,7 @@ from uuid import UUID
 from typing import Literal
 from fastapi import Header, HTTPException
 from pydantic import BaseModel, Field
+from .mail_identity import contact_evidence
 
 class ReminderSave(BaseModel):
     p_customer: UUID
@@ -27,6 +28,7 @@ def install(app, supabase, bearer, is_internal):
         # Reminder notifications exclude handled mail. Waiting time uses the latest
         # linked incoming mail, including mail already read or handled.
         latest = {}
+        customer_by_id = {c['id']: c for c in result.get('customers', [])}
         address_owners = {}
         for customer in result.get('customers', []):
             address = parseaddr(customer.get('email') or '')[1].strip().casefold()
@@ -35,10 +37,13 @@ def install(app, supabase, bearer, is_internal):
         offset = 0
         while True:
             page = await supabase(
-                'emails?select=customer_id,sender,received_at,id'
+                'emails?select=customer_id,sender,receiver,received_at,id'
                 '&received_at=not.is.null&order=received_at.desc,id.desc'
                 f'&limit=500&offset={offset}', token)
             for message in page:
+                linked = customer_by_id.get(message.get('customer_id'))
+                if linked is not None:
+                    contact_evidence(linked, message)
                 sender = message.get('sender') or ''
                 if is_internal(sender):
                     continue

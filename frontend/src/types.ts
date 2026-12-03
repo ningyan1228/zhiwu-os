@@ -2,6 +2,7 @@ export type CustomerStage = 'New' | 'Inquiry' | 'Quoted' | 'Sample' | 'Negotiati
 
 export type Customer = {
   id: string; user_id?: string; company_name: string; country: string; contact_person: string; email: string
+  contact_mailboxes?: string[]; latest_contact_person?: string | null
   whatsapp: string; product_interest: string; customer_stage: CustomerStage; last_contact_date: string
   next_followup_date: string; notes: string; created_at: string
   application?: string; priority?: 'HIGH' | 'MEDIUM HIGH' | 'MEDIUM'; status_label?: string

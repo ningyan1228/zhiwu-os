@@ -1,5 +1,6 @@
 """Thin API gateway: browser credentials are verified with Supabase before data is proxied."""
 import asyncio
+from .mail_identity import canonical_address, colleague_label, staff_label
 from datetime import date, datetime, timedelta
 import csv
 from functools import lru_cache
@@ -609,6 +610,7 @@ async def generate_siliconflow_mail_facts(email: dict[str, Any]) -> dict[str, An
     direction = "我方已发或内部归档邮件" if is_internal_mail_address(email.get("sender")) else "客户来信"
     system = "你是外贸邮件事实审阅助手。将邮件翻译和归纳为简体中文 JSON。严格只提取原文明确表达的信息；每一条事实、承诺、时限、风险均须附简短原文 evidence。不得猜测客户身份、产品匹配、价格接受、已付款、已到账、技术可行、样品签收、发货、客户确认或邮件送达。不明确则写空数组、null 或未确认。suggested_crm_update 只供人工审核，不能把推测写成事实。若为我方邮件，只能说明我方表达/安排，不得当作客户确认。"
     instruction = "输出一个 JSON 对象，必须含有：source_language、chinese_summary、customer_stated_facts、sender_commitments、topics、product_mentions、application_mentions、deadlines、risks、suggested_crm_update、confidence、needs_human_review。事实/承诺/时限/风险数组项使用中文字段并至少包含 evidence 原文短句。suggested_crm_update 需要 stage、next_action、followup_date、reason；无依据则 null。"
+    instruction += " 我方人员按真实From邮箱识别：zhiwu@neonliontech.com、zhiwu@neonlion.cn属于Zhiwu；peter@neonliontech.com、info@neonlion.cn属于同事：peter。必须区分开发归属、当前负责人和实际跟进人；后续回复不能转移开发归属，证据不足写待核实，不猜首次开发日期或人员。"
     user = "邮件方向：" + direction + "\\n发件人：" + str(email.get("sender") or "未知") + "\\n收件人：" + str(email.get("receiver") or "未知") + "\\n主题：" + str(email.get("subject") or "(无主题)") + "\\n时间：" + str(email.get("received_at") or "未知") + "\\n\\n邮件正文：\\n" + source_text + "\\n\\n" + instruction
     payload = {
         "model": cfg.siliconflow_model,
@@ -671,10 +673,10 @@ async def generate_siliconflow_reply_draft(email: dict[str, Any], purpose: str |
 
 def is_internal_mail_address(address: str | None) -> bool:
     """Keep colleague-forwarded mail out of customer auto-matching."""
-    value = (address or "").strip().lower()
+    value = canonical_address(address)
     internal_addresses = {item.strip().lower() for item in settings().mail_internal_addresses.split(",") if item.strip()}
     internal_domains = {item.strip().lower() for item in settings().mail_internal_domains.split(",") if item.strip()}
-    return value in internal_addresses or ("@" in value and value.rsplit("@", 1)[1] in internal_domains)
+    return bool(staff_label(value)) or value in internal_addresses or ("@" in value and value.rsplit("@", 1)[1] in internal_domains)
 
 def is_system_notification_email(email: dict[str, Any]) -> bool:
     sender_name = str(email.get("sender_name") or "").strip().lower()
@@ -2964,19 +2966,19 @@ async def list_emails(
     if unlinked:
         filters.append("customer_id=is.null")
     rows = await supabase(f"emails?{'&'.join(filters)}", bearer(authorization))
-    return [{**row, "is_internal_sender": is_internal_mail_address(row.get("sender"))} for row in rows]
+    return [{**row, "is_internal_sender": is_internal_mail_address(row.get("sender")), "sender_person": staff_label(row.get("sender"))} for row in rows]
 
 @app.get("/api/emails/unlinked")
 async def list_unlinked_emails(authorization: str | None = Header(default=None), limit: int = Query(200, le=200)):
     rows = await supabase(f"emails?customer_id=is.null&select=*&order=received_at.desc&limit={limit}", bearer(authorization))
-    return [{**row, "is_internal_sender": is_internal_mail_address(row.get("sender"))} for row in rows]
+    return [{**row, "is_internal_sender": is_internal_mail_address(row.get("sender")), "sender_person": staff_label(row.get("sender"))} for row in rows]
 
 @app.get("/api/emails/{email_id}")
 async def get_email(email_id: str, authorization: str | None = Header(default=None)):
     rows = await supabase(f"emails?id=eq.{email_id}&select=*", bearer(authorization))
     if not rows:
         raise HTTPException(404, "Email not found")
-    return {**rows[0], "is_internal_sender": is_internal_mail_address(rows[0].get("sender"))}
+    return {**rows[0], "is_internal_sender": is_internal_mail_address(rows[0].get("sender")), "sender_person": staff_label(rows[0].get("sender"))}
 
 @app.get("/api/mail-ai-fact-cards")
 async def list_email_ai_fact_cards(email_ids: str = Query(default=""), authorization: str | None = Header(default=None)):
@@ -3063,7 +3065,7 @@ async def update_email_status(email_id: str, payload: EmailStatusIn, authorizati
     rows = await supabase(f"emails?id=eq.{email_id}", bearer(authorization), "PATCH", payload.model_dump())
     if not rows:
         raise HTTPException(404, "Email not found")
-    return {**rows[0], "is_internal_sender": is_internal_mail_address(rows[0].get("sender"))}
+    return {**rows[0], "is_internal_sender": is_internal_mail_address(rows[0].get("sender")), "sender_person": staff_label(rows[0].get("sender"))}
 
 @app.post("/api/emails/{email_id}/link")
 async def link_email_to_customer(email_id: str, payload: EmailLinkIn, authorization: str | None = Header(default=None)):
@@ -3090,7 +3092,7 @@ async def link_email_to_customer(email_id: str, payload: EmailLinkIn, authorizat
         "product_id": project.get("product_id"),
         "status": "linked",
     })
-    return {**updated[0], "is_internal_sender": is_internal_mail_address(updated[0].get("sender"))}
+    return {**updated[0], "is_internal_sender": is_internal_mail_address(updated[0].get("sender")), "sender_person": staff_label(updated[0].get("sender"))}
 
 @app.post("/api/emails/{email_id}/customers", status_code=201)
 async def create_customer_from_email(email_id: str, payload: EmailCustomerCreateIn, authorization: str | None = Header(default=None)):
@@ -3132,7 +3134,7 @@ async def create_customer_from_email(email_id: str, payload: EmailCustomerCreate
         source="mail_new_lead", related_id=email_id, customer_id=customer["id"],
         event_date=str(email.get("received_at") or date.today())[:10],
     )
-    return {"customer": customer, "email": {**updated, "is_internal_sender": is_internal_mail_address(updated.get("sender"))}}
+    return {"customer": customer, "email": {**updated, "is_internal_sender": is_internal_mail_address(updated.get("sender")), "sender_person": staff_label(updated.get("sender"))}}
 
 @app.post("/api/emails/{email_id}/followups", status_code=201)
 async def create_followup_from_email(email_id: str, payload: EmailFollowupIn, authorization: str | None = Header(default=None)):
@@ -3255,7 +3257,7 @@ async def update_crm_from_email(email_id: str, payload: EmailCrmUpdateIn, author
         except HTTPException:
             # Daily Focus tables may be introduced later; the CRM update remains valid.
             task = None
-    return {"email": {**email_updated, "is_internal_sender": is_internal_mail_address(email_updated.get("sender"))}, "customer": updated_customer, "project": project, "followup": followup, "task": task}
+    return {"email": {**email_updated, "is_internal_sender": is_internal_mail_address(email_updated.get("sender")), "sender_person": staff_label(email_updated.get("sender"))}, "customer": updated_customer, "project": project, "followup": followup, "task": task}
 
 @app.get("/api/email-sync")
 async def get_email_sync(authorization: str | None = Header(default=None)):
