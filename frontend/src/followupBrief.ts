@@ -37,7 +37,7 @@ export function followupBrief(row: ReminderRow, incoming?: string, today?: strin
   const summary = fields.status || (customerWaiting || ownerWaiting ? full.split(/[；;。\n｜]/)[0].replace(/^(?:等待?客户|待客户|等我方|我方待|等确认)[：:]?/, '') : '')
   const since = dateKey(fields.waitingSince)
   const age = today && since ? Math.floor((Date.parse(today) - Date.parse(since)) / 86400000) : -1
-  const status = side === 'customer' ? `等客户：${summary || '等待客户反馈'}` : side === 'us' ? `等我方：${summary || '处理下一步'}` : '等我方：核对当前进展和责任方'
+  const status = side === 'customer' ? `等客户：${summary || '等待客户反馈'}` : side === 'us' ? `等我方：${summary || '处理下一步'}` : summary || '待核对当前进展和责任方'
   const incomingDate = [dateKey(incoming || row.latestIncoming), dateKey(fields.incomingDate)].sort().at(-1) || ''
   return { ...identity, status: status + (age >= 0 ? ` · 已等 ${age} 天` : ''), action, incomingDate, source: row.source, full }
 }

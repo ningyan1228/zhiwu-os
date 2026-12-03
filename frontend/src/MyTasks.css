@@ -134,3 +134,30 @@
   .mt-refresh-button[aria-busy="true"] svg { animation: mt-refresh-spin 0.9s linear infinite; }
   @keyframes mt-refresh-spin { to { transform: rotate(1turn); } }
 }
+
+.mt-row-actions { display: grid; justify-items: end; gap: 8px; }
+.my-tasks .mt-progress-action {
+  padding: 5px 8px;
+  border: 1px solid var(--ui-line);
+  border-radius: 8px;
+  background: var(--ui-tint);
+  color: var(--ui-accent);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.mt-agenda-entry { padding-block: 10px; }
+.mt-agenda-entry + .mt-agenda-entry { border-top: 1px solid var(--ui-line); }
+.mt-agenda-entry .mt-progress-action { margin-top: 8px; }
+.online-edit-dialog.mt-followup-dialog { width: min(620px, 100%); }
+.mt-followup-dialog .mt-followup-subject { margin: 4px 0 12px; overflow-wrap: anywhere; }
+.mt-followup-dialog .mt-followup-next { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
+.mt-followup-dialog textarea[name="content"] { min-height: 84px; }
+.mt-followup-dialog textarea[name="next"] { min-height: 60px; }
+.mt-followup-dialog label.mt-followup-close {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mt-followup-options { margin-block: 8px; }
+.mt-followup-options summary { cursor: pointer; color: var(--ui-muted); }
