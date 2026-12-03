@@ -123,16 +123,73 @@ html:not([data-theme="dark"]) main.customer-view .mt-hero::after { content: none
 .customer-view .my-tasks .mt-customer { white-space: normal; overflow-wrap: anywhere; }
 .customer-view .crm-column-head { display: none; }
 .customer-view .crm-rows { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,290px),1fr)); gap: 14px; }
-.customer-view .crm-client-row { display: flex; flex-direction: column; align-items: stretch; min-width: 0; padding: 18px; gap: 9px; border: 1px solid var(--cw-line); border-radius: 18px; background: var(--cw-card); }
+.customer-view .crm-rows > .crm-client-row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 0;
+  padding: 18px;
+  gap: 9px;
+  border: 1px solid var(--cw-line);
+  border-radius: 18px;
+  background: var(--cw-card);
+  overflow: hidden;
+}
+.customer-view .crm-client-row > .customer-card-cover { margin: -18px -18px 4px; }
 .customer-view .crm-client-row .crm-company { font-size: 17px; white-space: normal; text-align: start; overflow-wrap: anywhere; }
 .customer-view .crm-client-row .crm-identity { align-items: start; }
+.customer-view .crm-client-row .crm-pin { flex: 0 0 20px; }
+.crm-card-contact { padding-inline-start: 31px; }
+.crm-card-contact .customer-contact { margin: 0; }
+.customer-view .crm-client-row .crm-product { display: block; }
 .customer-view .crm-client-row .crm-next p { white-space: normal; overflow-wrap: anywhere; }
-.customer-view .crm-client-row { overflow: hidden; }
-.customer-view .crm-client-row > .customer-card-cover { margin: -18px -18px 4px; }
+.crm-card-footer { margin-top: auto; }
+.crm-card-footer-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+}
+.customer-view .crm-card-footer .crm-due { text-align: start; }
+.customer-view .crm-card-footer .crm-alias-editor { margin-top: 12px; }
+@supports (grid-template-rows: subgrid) {
+  @media (min-width: 640px) {
+    .customer-view .crm-rows > .crm-client-row {
+      display: grid;
+      grid-template-columns: minmax(0,1fr);
+      /* Cards share track heights with their neighbors in the same row. */
+      grid-template-rows: subgrid;
+      grid-row: span 8;
+    }
+    .customer-view .crm-rows[data-selectable] > .crm-client-row { grid-row: span 9; }
+    .customer-view .crm-card-contact,
+    .customer-view .crm-card-contact > .customer-contact {
+      display: grid;
+      grid-row: span 3;
+      grid-template-rows: subgrid;
+    }
+    .customer-view .crm-rows > .crm-client-row > .crm-card-footer { margin-top: 0; }
+  }
+}
+.customer-view .crm-day-expand {
+  display: block;
+  width: fit-content;
+  min-height: 34px;
+  margin-top: 4px;
+  padding: 3px 0;
+  color: var(--cw-link);
+  background: transparent;
+  border: 0;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
 .customer-view .my-tasks .mt-task { border: 1px solid var(--cw-line); border-radius: 16px; margin: 8px 0; padding: 14px; background: var(--cw-card); }
 .customer-view .my-tasks .mt-task-scroll { max-height: none; }
 @media(max-width: 600px) {
   .customer-tabs { width: auto; margin: 12px 16px 8px; }
   .customer-tabs button { flex: 1; min-height: 44px; padding: 0 8px; }
   .customer-detail-page .detail-section { min-width: 0; }
+  .crm-card-contact { padding-inline-start: 0; }
 }

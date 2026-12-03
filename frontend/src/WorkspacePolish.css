@@ -42,8 +42,7 @@
 }
 .crm-day-record p { margin: 7px 0 0; font-size: 13px; line-height: 1.6; white-space: pre-line }
 .crm-day-record p b { margin-right: 4px }
-.crm-day-record :is(small,details) { display: block; margin-top: 8px; color: var(--ui-muted); font-size: 12px }
-.crm-day-record summary { cursor: pointer }
+.crm-day-record small { display: block; margin-top: 8px; color: var(--ui-muted); font-size: 12px }
 .crm-day-record ul { margin: 8px 0 0; padding-inline-start: 18px }
 @media(max-width:600px) { .crm-activity-controls { padding: 12px 14px } }
 .crm-heading-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap;justify-content:flex-end}.crm-heading-actions .online-edit-entry{margin:0;font-size:12px;min-height:38px;border-color:var(--ui-line);background:var(--ui-surface);color:var(--ui-muted)}

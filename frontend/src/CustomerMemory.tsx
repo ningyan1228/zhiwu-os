@@ -110,23 +110,28 @@ function matchesActivity(activity: CustomerDayActivity | undefined, filter: Cust
 
 function DayActivitySummary({ activity }: { activity: CustomerDayActivity }) {
   const [latest,...older] = activity.progress
+  const [expanded,setExpanded] = useState(false)
+  const previewLimit = 120
+  const progress = latest?.content.trim() || ''
+  const next = latest?.next_action?.trim() || ''
+  const canExpand = progress.length>previewLimit || next.length>previewLimit || older.length>0
+  const display = (value: string) => expanded || value.length<=previewLimit ? value : value.slice(0,previewLimit).trimEnd()+'…'
   return <section className="crm-day-record" aria-label="当天活动">
     <div className="crm-day-tags">
       {activity.contacted&&<span>有联系</span>}
       {latest&&<span>有进度更新</span>}
     </div>
     {latest ? <>
-      <p><b>当天进展</b> {latest.content}</p>
-      {latest.next_action?.trim()&&<p><b>当天约定</b> {latest.next_action}</p>}
+      <p><b>当天进展</b> {display(progress)}</p>
+      <p><b>当天约定</b> {next ? display(next) : '尚未记录'}</p>
     </> : <p>当天有联系记录，尚未记录进度。</p>}
-    {older.length>0&&<details>
-      <summary>当天另有 {older.length} 条进度记录</summary>
-      <ul>{older.map(record=><li key={record.id}>
+    {expanded&&older.length>0&&<ul>{older.map(record=><li key={record.id}>
         <p>{record.content}</p>
         {record.next_action?.trim()&&<p><b>当天约定</b> {record.next_action}</p>}
-      </li>)}</ul>
-    </details>}
+    </li>)}</ul>}
     {activity.received+activity.sent>0&&<small>已关联邮件 · 收 {activity.received} 封 · 发 {activity.sent} 封</small>}
+    {canExpand&&<button type="button" className="crm-day-expand" aria-expanded={expanded}
+      onClick={()=>setExpanded(value=>!value)}>{expanded ? '收起当天记录' : '展开当天记录'}</button>}
   </section>
 }
 
@@ -274,7 +279,7 @@ export function MemoryCRM({ data, projects, emails, activity, setActivity, mailR
       {archiveNotice&&<p className="crm-feedback" role="status">{archiveNotice}</p>}
     {error&&<p role="alert" className="crm-feedback">{error}</p>}
     <div className="crm-column-head" aria-hidden="true"><span>客户 / 联系人</span><span>产品与阶段</span><span>下一步计划</span><span>跟进安排</span><span>操作</span></div>
-    <div className="crm-rows">{pageCustomers.map(customer=>{
+    <div className="crm-rows" data-selectable={filter==='company-review' || undefined}>{pageCustomers.map(customer=>{
       const pref=preferences[customer.id],schedule=customerSchedule(customer),row=rowsByCustomer.get(customer.id)
       const latest=row?.latest
       const memoryName=pref?.alias||defaultMemoryName(customer,emails)
@@ -288,12 +293,17 @@ export function MemoryCRM({ data, projects, emails, activity, setActivity, mailR
             onChange={e=>setSelectedIds(ids=>e.target.checked?[...ids,customer.id]:ids.filter(id=>id!==customer.id))}/>
           选择 {customerIdentity(customer).name}
         </label>}
-        <div className="crm-identity"><button className="crm-pin" aria-pressed={!!pref?.pinned} aria-label={`${pref?.pinned?'取消置顶':'置顶'} ${customer.company_name}`} onClick={()=>save(customer.id,pref?.alias||'',!pref?.pinned)}>{pref?.pinned?'★':'☆'}</button><div><button className="crm-company" onClick={()=>open(customer)}>{customerIdentity(customer).label}</button><p>{memoryName}</p><CustomerContact customer={customer}/></div></div>
+        <div className="crm-identity"><button className="crm-pin" aria-pressed={!!pref?.pinned} aria-label={`${pref?.pinned?'取消置顶':'置顶'} ${customer.company_name}`} onClick={()=>save(customer.id,pref?.alias||'',!pref?.pinned)}>{pref?.pinned?'★':'☆'}</button><div><button className="crm-company" onClick={()=>open(customer)}>{customerIdentity(customer).label}</button><p>{memoryName}</p></div></div>
+        <div className="crm-card-contact"><CustomerContact customer={customer}/></div>
         <div className="crm-product"><span className="crm-stage">{chineseStage[customer.customer_stage]||customer.customer_stage}</span><p title={readable(customer.product_interest)}>{readable(customer.product_interest)}</p></div>
-        {dayActivity ? <DayActivitySummary activity={dayActivity}/> : <div className="crm-next">{status&&<p>{status}</p>}<p title={nextAction}>下一步 · {nextAction||'尚未安排'}</p>{latest&&<span>最近沟通 · {latest.date.slice(0,10)}</span>}</div>}
-        <div className={`crm-due ${schedule.tone}`}>{dayActivity&&<span>当前排期</span>}<time>{effectiveFollowupDate(customer)||(schedule.tone==='closed'?'—':'未排期')}</time><span>{schedule.tone==='overdue'?schedule.text.split(' · ')[0]:schedule.tone==='today'?'今天跟进':schedule.tone==='unset'?'等待安排':schedule.text.split(' · ')[0]}</span></div>
-        <div className="crm-row-actions"><button onClick={()=>addFollowup(customer)}>记进展</button><button aria-label={`修改 ${customer.company_name} 的记忆名`} title="修改记忆名" onClick={()=>setEditing(editing===customer.id?null:customer.id)}>···</button></div>
-        {editing===customer.id&&<form className="crm-alias-editor" onSubmit={e=>{e.preventDefault();save(customer.id,String(new FormData(e.currentTarget).get('alias')||'').trim(),!!pref?.pinned)}}><label>显示记忆名<input name="alias" aria-label="显示记忆名" maxLength={60} defaultValue={memoryName}/></label><button type="submit">保存</button>{pref?.alias&&<button type="button" onClick={()=>save(customer.id,'',!!pref?.pinned)}>恢复默认</button>}<button type="button" onClick={()=>setEditing(null)}>取消</button></form>}
+        {dayActivity ? <DayActivitySummary key={selectedDay} activity={dayActivity}/> : <div className="crm-next">{status&&<p>{status}</p>}<p title={nextAction}>下一步 · {nextAction||'尚未安排'}</p>{latest&&<span>最近沟通 · {latest.date.slice(0,10)}</span>}</div>}
+        <footer className="crm-card-footer">
+          <div className="crm-card-footer-main">
+            <div className={`crm-due ${schedule.tone}`}>{dayActivity&&<span>当前排期</span>}<time>{effectiveFollowupDate(customer)||(schedule.tone==='closed'?'—':'未排期')}</time><span>{schedule.tone==='overdue'?schedule.text.split(' · ')[0]:schedule.tone==='today'?'今天跟进':schedule.tone==='unset'?'等待安排':schedule.text.split(' · ')[0]}</span></div>
+            <div className="crm-row-actions"><button onClick={()=>addFollowup(customer)}>记进展</button><button aria-label={`修改 ${customer.company_name} 的记忆名`} title="修改记忆名" onClick={()=>setEditing(editing===customer.id?null:customer.id)}>···</button></div>
+          </div>
+          {editing===customer.id&&<form className="crm-alias-editor" onSubmit={e=>{e.preventDefault();save(customer.id,String(new FormData(e.currentTarget).get('alias')||'').trim(),!!pref?.pinned)}}><label>显示记忆名<input name="alias" aria-label="显示记忆名" maxLength={60} defaultValue={memoryName}/></label><button type="submit">保存</button>{pref?.alias&&<button type="button" onClick={()=>save(customer.id,'',!!pref?.pinned)}>恢复默认</button>}<button type="button" onClick={()=>setEditing(null)}>取消</button></form>}
+        </footer>
       </article>
     })}</div>
     {!visible.length&&<div className="crm-empty"><h2>{selectedDay ? '这一天暂无符合筛选的客户活动' : '没有符合条件的客户'}</h2><button onClick={()=>{changeDay('');setQuery('');setPerson('all');setCountry('')}}>显示全部客户</button></div>}
