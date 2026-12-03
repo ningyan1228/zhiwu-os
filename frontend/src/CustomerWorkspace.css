@@ -32,7 +32,7 @@ html:not([data-theme="dark"]) .app-shell main.customer-view {
   background: linear-gradient(116deg,#d9f6ed 0%,#eaf7ff 56%,#e6e9ff 100%) !important;
   --ui-bg: #effaf7;
 }
-html:not([data-theme="dark"]) main.customer-view :is(.customer-ledger,.customer-detail-page,.crm-workspace,.mail-page,.mt-hero) {
+html:not([data-theme="dark"]) main.customer-view :is(.customer-detail-page,.crm-workspace,.mail-page,.mt-hero) {
   background: transparent;
 }
 html:not([data-theme="dark"]) .app-shell main.customer-view .followup-board.my-tasks {
@@ -64,13 +64,13 @@ html:not([data-theme="dark"]) main.customer-view .mt-hero::after { content: none
   background: var(--cw-card);
   box-shadow: 0 1px 3px #0002;
 }
-.customer-ledger.page, .customer-detail-page {
+.customer-detail-page {
   max-width: 1440px;
   margin: 0 auto;
   padding: clamp(18px,3.2vw,48px);
   background: var(--cw-bg);
 }
-.customer-ledger h1, .customer-detail-page h1, .customer-view .mt-hero h1 {
+.customer-detail-page h1, .customer-view .mt-hero h1 {
   margin: 6px 0 8px;
   color: var(--cw-ink);
   font-size: clamp(30px,4vw,46px);
@@ -80,46 +80,6 @@ html:not([data-theme="dark"]) main.customer-view .mt-hero::after { content: none
   overflow-wrap: anywhere;
 }
 .customer-muted { color: var(--cw-muted); font-size: 15px; }
-.customer-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  padding: 16px;
-  margin: 22px 0 16px;
-  background: var(--cw-card);
-  border: 1px solid var(--cw-line);
-  border-radius: 16px;
-}
-.customer-workspace :is(input[type="search"],select) {
-  min-height: 42px;
-  color: var(--cw-ink);
-  background: var(--cw-card);
-}
-.customer-toolbar :is(input,select) {
-  border: 1px solid var(--cw-line);
-  border-radius: 10px;
-  padding: 8px 12px;
-  font: inherit;
-}
-.customer-toolbar input { flex: 1 1 265px; min-width: 0; }
-.customer-gallery {
-  display: grid;
-  gap: 18px;
-  grid-template-columns: repeat(auto-fit,minmax(min(100%,310px),1fr));
-  align-items: stretch;
-}
-.customer-gallery > div { min-width: 0; display: flex; flex-direction: column; }
-.customer-gallery-card {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  border: 1px solid var(--cw-line);
-  border-radius: 20px;
-  background: var(--cw-card);
-  color: var(--cw-ink);
-}
 .customer-card-cover {
   display: flex;
   align-items: flex-end;
@@ -134,21 +94,10 @@ html:not([data-theme="dark"]) main.customer-view .mt-hero::after { content: none
 }
 .customer-card-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .customer-card-cover :is(span,small) { z-index: 1; padding: 5px 9px; border-radius: 7px; color: white; background: #15252edb; }
-.customer-gallery-content { display: flex; flex-direction: column; flex: 1; gap: 7px; padding: 20px; overflow-wrap: anywhere; }
-.customer-gallery-content h2 { margin: 0; font-size: 22px; line-height: 1.25; }
-.customer-gallery-content p { margin: 0; line-height: 1.45; }
-.customer-card-product { color: var(--cw-muted); font-size: 14px; }
-.customer-gallery-content footer {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
-  margin-top: auto; padding-top: 10px; border-top: 1px solid var(--cw-line);
-}
-.customer-gallery-content footer span { display: inline-flex; align-items: center; gap: 5px; color: var(--cw-muted); font-size: 13px; }
-.customer-workspace :is(.customer-back,.customer-gallery-content h2 button,.customer-gallery-content footer button) {
+.customer-workspace .customer-back {
   display: inline-flex; align-items: center; gap: 5px; min-height: 40px;
   color: var(--cw-link); background: none; border: 0; padding: 0; text-align: start; font: inherit; cursor: pointer;
 }
-.customer-gallery-content h2 button { color: var(--cw-ink); font-weight: 650; }
-.customer-gallery-content h2 button:hover { color: var(--cw-link); }
 .customer-workspace :focus-visible { outline: 2px solid var(--cw-link); outline-offset: 3px; }
 .customer-contact { display: grid; gap: 4px; margin: 8px 0 12px; font-size: 13px; line-height: 1.45; }
 .customer-contact > div { display: grid; grid-template-columns: 60px minmax(0,1fr); gap: 8px; }
@@ -156,8 +105,9 @@ html:not([data-theme="dark"]) main.customer-view .mt-hero::after { content: none
 .customer-contact dd { margin: 0; overflow-wrap: anywhere; }
 .customer-contact dd span { display: block; }
 .customer-contact dd:has(span + span) { display: grid; gap: 2px; }
-.customer-pagination { margin: 16px 0; display: flex; align-items: center; justify-content: center; gap: 12px; }
-.customer-card-select { display: block; margin: 0 0 6px; }
+.crm-archive-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 0 22px 12px; }
+.customer-card-select { display: flex; align-items: center; gap: 6px; min-height: 30px; }
+.customer-card-select input { width: 16px; height: 16px; }
 .customer-detail-page > :is(.detail-section,.customer-memory-summary,.customer-history-archive) { background: var(--cw-card); border: 1px solid var(--cw-line); border-radius: 16px; padding: clamp(14px,2.2vw,24px); margin: 12px 0; }
 .customer-detail-page > .customer-contact { margin: 16px 0 20px; max-width: 760px; }
 .customer-detail-page .drawer-actions { margin: 14px 0; display: flex; flex-wrap: wrap; gap: 8px; }

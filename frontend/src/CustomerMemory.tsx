@@ -1,10 +1,11 @@
 import { CustomerContact, CustomerCover } from './CustomerCards'
-import { businessPerson } from './customerOwnership'
+import { businessPerson, contactMailboxes } from './customerOwnership'
 import { CustomerOwnership } from './OwnershipPanel'
-import { customerIdentity } from './customerIdentity'
-import { customerFollowupClosed, followupAssessment, customerPlan, latestManualFollowup, effectiveFollowupDate, reminderToday, type ReminderRow } from './followupModel'
+import { customerIdentity, known } from './customerIdentity'
+import { customerFollowupClosed, followupAssessment, customerPlan, latestManualFollowup, effectiveFollowupDate, reminderRows, reminderToday, type ReminderRow, type ReminderSnapshot } from './followupModel'
 import { followupBrief } from './followupBrief'
-import { useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
+import { api } from './api'
 import type { Customer, Project, Product, Followup, MailEmail } from './types'
 import './customer-memory.css'
 
@@ -33,7 +34,9 @@ const followupTimeLabel = (date?: string | null) => {
   if (gap === 0) return { text: `今天跟进 · ${date}`, tone: 'today' }
   return { text: `${gap} 天后 · ${date}`, tone: 'upcoming' }
 }
-const customerSchedule=(c:Customer,_fs:Followup[])=>followupTimeLabel(effectiveFollowupDate(c))
+const customerSchedule=(customer:Customer)=>customerFollowupClosed(customer)
+  ? {text:'跟进已关闭',tone:'closed'}
+  : followupTimeLabel(effectiveFollowupDate(customer))
 type SummaryProps = { customer: Customer; projects: Project[]; products: Product[]; followups: Followup[]; row?: ReminderRow }
 export function MemorySummary({ customer, projects, products, followups, row }: SummaryProps) {
   const latest = latestFollowup(customer, followups)
@@ -68,8 +71,32 @@ const defaultMemoryName = (customer: Customer, emails: MailEmail[]) => {
   const senderName = emails.filter(mail => mail.customer_id === customer.id && !mail.is_internal_sender).sort((a, b) => (b.received_at || '').localeCompare(a.received_at || '')).map(senderNameFromMail).find(Boolean)
   return `${countryName(customer.country || '地区待确认')} · ${senderName || customer.contact_person?.trim() || '联系人待补充'}`
 }
-type MemoryCRMProps = { actions?: ReactNode; customers: Customer[]; projects: Project[]; products: Product[]; followups: Followup[]; emails: MailEmail[]; open: (customer: Customer) => void; create: () => void; addFollowup: (customer: Customer) => void }
-export function MemoryCRM({ customers, projects, products, followups, emails, open, create, addFollowup, actions }: MemoryCRMProps) {
+type CustomerFilter = 'all'|'overdue'|'today'|'unset'|'scheduled'|'closed'|'company-review'
+const customerFilters: ReadonlyArray<readonly [CustomerFilter, string]> = [
+  ['all','全部客户'], ['overdue','待跟进'], ['today','今天'], ['scheduled','已有排期'],
+  ['unset','未排期'], ['closed','跟进已关闭'], ['company-review','公司待核'],
+]
+function matchesFilter(customer: Customer, filter: CustomerFilter) {
+  if (filter === 'all') return true
+  if (filter === 'scheduled') return !!effectiveFollowupDate(customer)
+  if (filter === 'company-review') return !known(customer.company_name) || /^待确认\s*[·.]/.test(customer.company_name)
+  return customerSchedule(customer).tone === filter
+}
+
+type MemoryCRMProps = {
+  actions?: ReactNode
+  historical?: ReactNode
+  data: ReminderSnapshot
+  projects: Project[]
+  emails: MailEmail[]
+  open: (customer: Customer) => void
+  create: () => void
+  addFollowup: (customer: Customer) => void
+  refresh: () => Promise<void>
+}
+export function MemoryCRM({ data, projects, emails, open, create, addFollowup, actions, historical, refresh }: MemoryCRMProps) {
+  const { customers, followups } = data
+  const rowsByCustomer = useMemo(()=>new Map(reminderRows(data, undefined, true).map(row=>[row.customer.id,row])),[data])
   const storageKey = `zhiwu-customer-memory:${sessionStorage.getItem('zhiwu-account-email') || 'local'}`
   const [preferences, setPreferences] = useState<Preferences>(() => { try { return JSON.parse(localStorage.getItem(storageKey) || '{}') } catch { return {} } })
   const [query, setQuery] = useState('')
@@ -77,8 +104,12 @@ export function MemoryCRM({ customers, projects, products, followups, emails, op
   const [editing, setEditing] = useState<string | null>(null)
   const [sortBy, setSortBy] = useState<'next' | 'recent' | 'stale'>('next')
   const [page, setPage] = useState(1)
-  const [filter,setFilter] = useState<'all'|'overdue'|'today'|'unset'|'review'>('all')
+  const [filter,setFilter] = useState<CustomerFilter>('all')
   const [person,setPerson]=useState('all')
+  const [country,setCountry]=useState('')
+  const [selectedIds,setSelectedIds]=useState<string[]>([])
+  const [archiving,setArchiving]=useState(false)
+  const [archiveNotice,setArchiveNotice]=useState('')
   const pageSize = 12
   const save = (id: string, alias: string, pinned: boolean) => {
     const next = { ...preferences, [id]: { alias, pinned } }
@@ -94,35 +125,105 @@ export function MemoryCRM({ customers, projects, products, followups, emails, op
     const nextB = effectiveFollowupDate(b) || '9999-12-31'
     return nextA.localeCompare(nextB) || (recentA || '0000-00-00').localeCompare(recentB || '0000-00-00')
   }
-  const visible = customers.filter(c=>person==='all'||businessPerson(c)===person).filter(customer => filter==='all'||customerSchedule(customer,followups).tone===filter).filter(customer => `${preferences[customer.id]?.alias || ''} ${defaultMemoryName(customer, emails)} ${customerIdentity(customer).label} ${countryName(customer.country)} ${customer.contact_person} ${readable(customer.product_interest)} ${readable(customer.application)} ${projects.filter(item => item.customer_id === customer.id).map(item => `${item.product_code || ''} ${readable(item.application)} ${item.project_name}`).join(' ')}`.toLowerCase().includes(query.toLowerCase())).sort(compare)
+  const countries = [...new Set(customers.map(customer=>customerIdentity(customer).country))].sort((a,b)=>a.localeCompare(b,'zh-CN'))
+  const search = query.trim().toLowerCase()
+  const matching = customers.filter(customer=>{
+    const identity = customerIdentity(customer)
+    if ((person!=='all'&&businessPerson(customer)!==person)||(country&&identity.country!==country)) return false
+    if (!search) return true
+    const related = projects.filter(project=>project.customer_id===customer.id)
+    const text = [preferences[customer.id]?.alias,defaultMemoryName(customer,emails),identity.label,
+      customer.company_name,customer.contact_person,customer.email,customer.country,readable(customer.application),
+      ...contactMailboxes(customer),...related.flatMap(project=>[project.product_code,readable(project.application),project.project_name])]
+    return text.join(' ').toLowerCase().includes(search)
+  })
+  const visible = matching.filter(customer=>matchesFilter(customer,filter)).sort(compare)
   const totalPages = Math.max(1, Math.ceil(visible.length / pageSize))
   const currentPage = Math.min(page, totalPages)
   const pageCustomers = visible.slice((currentPage - 1) * pageSize, currentPage * pageSize)
 
-  const overdue=customers.filter(c=>customerSchedule(c,followups).tone==='overdue').length
-  const today=customers.filter(c=>customerSchedule(c,followups).tone==='today').length
+  const archiveTargets = filter==='company-review' ? visible.filter(customer=>selectedIds.includes(customer.id)) : []
+  function resetPage() {setPage(1);setSelectedIds([])}
+  async function archiveSelected() {
+    if (!archiveTargets.length || archiving) return
+    const names = archiveTargets.map(customer=>customerIdentity(customer).name)
+    if (!window.confirm(`归档这 ${names.length} 家客户？可以在「已归档客户」中恢复，原跟进及业务记录会保留。\n${names.join('、')}`)) return
+    setArchiving(true)
+    setArchiveNotice('')
+    const saved = new Set<string>()
+    const unconfirmed: string[] = []
+    for (const customer of archiveTargets) {
+      try {await api.archiveCustomer(customer.id,true);saved.add(customer.id)}
+      catch {unconfirmed.push(customerIdentity(customer).name)}
+    }
+    setSelectedIds(ids=>ids.filter(id=>!saved.has(id)))
+    const result = `已归档 ${saved.size} 家。${unconfirmed.length ? `请刷新核对：${unconfirmed.join('、')}。` : ''}`
+    try {await refresh();setArchiveNotice(result)}
+    catch {setArchiveNotice(result+' 客户列表暂未刷新。')}
+    finally {setArchiving(false)}
+  }
   return <section className="page memory-crm crm-workspace">
-    <div className="crm-heading"><div><span className="crm-eyebrow">CUSTOMER WORKSPACE</span><h1>客户管理 <span>{customers.length}</span></h1><p>看清进展，安排下一次沟通。</p></div><div className="crm-heading-actions">{actions}<button className="primary" onClick={create}>＋ 新建客户</button></div></div>
+    <div className="crm-heading">
+      <div><h1>客户库 <span>{customers.length}</span></h1></div>
+      <div className="crm-heading-actions">{actions}<button className="primary" onClick={create}>＋ 新建客户</button></div>
+    </div>
     <div className="crm-workbench">
-    <div className="crm-controls"><nav aria-label="客户跟进筛选" className="crm-filters">{([['all','全部客户',customers.length],['overdue','待跟进',overdue],['today','今天',today],['unset','未排期',customers.filter(c=>!effectiveFollowupDate(c)).length]] as const).map(([id,label,count])=><button key={id} aria-pressed={filter===id} onClick={()=>{setFilter(id);setPage(1)}}>{label}<span>{count}</span></button>)}</nav><div className="crm-tools"><select aria-label="业务归属筛选" value={person} onChange={e=>{setPerson(e.target.value);setPage(1)}}><option value="all">全部业务归属</option><option value="peter">同事：peter · {customers.filter(c=>businessPerson(c)==='peter').length}</option><option value="zhiwu">Zhiwu · {customers.filter(c=>businessPerson(c)==='zhiwu').length}</option><option value="pending">归属待核实 · {customers.filter(c=>businessPerson(c)==='pending').length}</option></select><input aria-label="搜索客户" value={query} onChange={e=>{setQuery(e.target.value);setPage(1)}} placeholder="搜索客户、联系人或产品…"/><select aria-label="客户排序" value={sortBy} onChange={e=>{setSortBy(e.target.value as typeof sortBy);setPage(1)}}><option value="next">跟进日期 · 最早优先</option><option value="recent">最近更新 · 最新优先</option><option value="stale">最近更新 · 最久优先</option></select></div></div>
+      <div className="crm-controls">
+        <nav aria-label="客户跟进筛选" className="crm-filters">
+          {customerFilters.map(([id,label])=><button key={id} disabled={archiving} aria-pressed={filter===id} onClick={()=>{setFilter(id);resetPage()}}>
+            {label}<span>{matching.filter(customer=>matchesFilter(customer,id)).length}</span>
+          </button>)}
+        </nav>
+        <div className="crm-tools">
+          <input type="search" aria-label="搜索客户" value={query} disabled={archiving} onChange={e=>{setQuery(e.target.value);resetPage()}} placeholder="搜索客户、联系人、产品或邮箱"/>
+          <select aria-label="国家或地区筛选" value={country} disabled={archiving} onChange={e=>{setCountry(e.target.value);resetPage()}}>
+            <option value="">所有国家 / 地区</option>
+            {countries.map(name=><option key={name}>{name}</option>)}
+          </select>
+          <select aria-label="业务归属筛选" value={person} disabled={archiving} onChange={e=>{setPerson(e.target.value);resetPage()}}>
+            <option value="all">全部业务归属</option>
+            <option value="peter">同事：peter · {customers.filter(c=>businessPerson(c)==='peter').length}</option>
+            <option value="zhiwu">Zhiwu · {customers.filter(c=>businessPerson(c)==='zhiwu').length}</option>
+            <option value="pending">归属待核实 · {customers.filter(c=>businessPerson(c)==='pending').length}</option>
+          </select>
+          <select aria-label="客户排序" value={sortBy} disabled={archiving} onChange={e=>{setSortBy(e.target.value as typeof sortBy);setPage(1)}}>
+            <option value="next">跟进日期 · 最早优先</option>
+            <option value="recent">最近更新 · 最新优先</option>
+            <option value="stale">最近更新 · 最久优先</option>
+          </select>
+        </div>
+      </div>
+      {filter==='company-review'&&<div className="crm-archive-actions">
+        <span>已选择 {archiveTargets.length} 家</span>
+        <button type="button" disabled={archiving||!archiveTargets.length} onClick={()=>void archiveSelected()}>{archiving?'正在归档…':'归档所选客户'}</button>
+      </div>}
+      {archiveNotice&&<p className="crm-feedback" role="status">{archiveNotice}</p>}
     {error&&<p role="alert" className="crm-feedback">{error}</p>}
     <div className="crm-column-head" aria-hidden="true"><span>客户 / 联系人</span><span>产品与阶段</span><span>下一步计划</span><span>跟进安排</span><span>操作</span></div>
     <div className="crm-rows">{pageCustomers.map(customer=>{
-      const pref=preferences[customer.id],schedule=customerSchedule(customer,followups),latest=latestFollowup(customer,followups)
+      const pref=preferences[customer.id],schedule=customerSchedule(customer),row=rowsByCustomer.get(customer.id)
+      const latest=row?.latest
       const memoryName=pref?.alias||defaultMemoryName(customer,emails)
-      const nextAction=customerPlan(customer,followups).text
+      const nextAction=row?.next || ''
+      const status=row&&!customerFollowupClosed(customer)?followupBrief(row,row.latestIncoming,reminderToday()).status:schedule.tone==='closed'?'跟进已关闭':''
       return <article className="crm-client-row" key={customer.id}>
         <CustomerCover customer={customer}/>
+        {filter==='company-review'&&<label className="customer-card-select">
+          <input type="checkbox" disabled={archiving} checked={selectedIds.includes(customer.id)}
+            onChange={e=>setSelectedIds(ids=>e.target.checked?[...ids,customer.id]:ids.filter(id=>id!==customer.id))}/>
+          选择 {customerIdentity(customer).name}
+        </label>}
         <div className="crm-identity"><button className="crm-pin" aria-pressed={!!pref?.pinned} aria-label={`${pref?.pinned?'取消置顶':'置顶'} ${customer.company_name}`} onClick={()=>save(customer.id,pref?.alias||'',!pref?.pinned)}>{pref?.pinned?'★':'☆'}</button><div><button className="crm-company" onClick={()=>open(customer)}>{customerIdentity(customer).label}</button><p>{memoryName}</p><CustomerContact customer={customer}/></div></div>
         <div className="crm-product"><span className="crm-stage">{chineseStage[customer.customer_stage]||customer.customer_stage}</span><p title={readable(customer.product_interest)}>{readable(customer.product_interest)}</p></div>
-        <div className="crm-next"><p title={nextAction}>{nextAction||'尚未安排下一步'}</p>{latest&&<span>最近沟通 · {latest.date.slice(0,10)}</span>}</div>
-        <div className={`crm-due ${schedule.tone}`}><time>{effectiveFollowupDate(customer)||'未排期'}</time><span>{schedule.tone==='overdue'?schedule.text.split(' · ')[0]:schedule.tone==='today'?'今天跟进':schedule.tone==='unset'?'等待安排':schedule.text.split(' · ')[0]}</span></div>
+        <div className="crm-next">{status&&<p>{status}</p>}<p title={nextAction}>下一步 · {nextAction||'尚未安排'}</p>{latest&&<span>最近沟通 · {latest.date.slice(0,10)}</span>}</div>
+        <div className={`crm-due ${schedule.tone}`}><time>{effectiveFollowupDate(customer)||(schedule.tone==='closed'?'—':'未排期')}</time><span>{schedule.tone==='overdue'?schedule.text.split(' · ')[0]:schedule.tone==='today'?'今天跟进':schedule.tone==='unset'?'等待安排':schedule.text.split(' · ')[0]}</span></div>
         <div className="crm-row-actions"><button onClick={()=>addFollowup(customer)}>记进展</button><button aria-label={`修改 ${customer.company_name} 的记忆名`} title="修改记忆名" onClick={()=>setEditing(editing===customer.id?null:customer.id)}>···</button></div>
         {editing===customer.id&&<form className="crm-alias-editor" onSubmit={e=>{e.preventDefault();save(customer.id,String(new FormData(e.currentTarget).get('alias')||'').trim(),!!pref?.pinned)}}><label>显示记忆名<input name="alias" aria-label="显示记忆名" maxLength={60} defaultValue={memoryName}/></label><button type="submit">保存</button>{pref?.alias&&<button type="button" onClick={()=>save(customer.id,'',!!pref?.pinned)}>恢复默认</button>}<button type="button" onClick={()=>setEditing(null)}>取消</button></form>}
       </article>
     })}</div>
-    {!visible.length&&<div className="crm-empty"><h2>没有符合条件的客户</h2><p>试试其他关键词，或切换到全部客户。</p><button onClick={()=>{setFilter('all');setQuery('');setPage(1)}}>显示全部客户</button></div>}
+    {!visible.length&&<div className="crm-empty"><h2>没有符合条件的客户</h2><p>试试其他关键词，或切换到全部客户。</p><button onClick={()=>{setFilter('all');setQuery('');setPerson('all');setCountry('');resetPage()}}>显示全部客户</button></div>}
     <footer className="crm-list-footer"><span>当前筛选 {visible.length} 位 · 第 {currentPage} / {totalPages} 页</span><nav aria-label="客户分页"><button disabled={currentPage===1} onClick={()=>setPage(Math.max(1,currentPage-1))}>← 上一页</button><button disabled={currentPage===totalPages} onClick={()=>setPage(Math.min(totalPages,currentPage+1))}>下一页 →</button></nav></footer>
     </div><p className="crm-source-note">下一步优先显示最新实际沟通的约定（按沟通日期，同日按录入时间）。补录旧记录不会覆盖新进展。占位日期不计提醒。</p>
+    {historical}
   </section>
 }
