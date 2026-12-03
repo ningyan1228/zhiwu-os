@@ -3292,5 +3292,8 @@ install_knowledge_session(app, settings, bearer)
 from .followup_reminders import install as install_followup_reminders
 install_followup_reminders(app, supabase, bearer, is_internal_mail_address)
 
+from .mail_activity import install as install_mail_activity
+install_mail_activity(app, supabase, bearer, settings, is_internal_mail_address)
+
 from .record_archiving import install as install_record_archiving
 install_record_archiving(app, supabase, bearer)

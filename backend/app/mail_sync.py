@@ -6,6 +6,7 @@ credentials or raw mailbox access through the browser API.
 from __future__ import annotations
 
 import imaplib
+import hashlib
 import logging
 import os
 import re
@@ -14,12 +15,16 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from email import policy
 from email.parser import BytesParser
-from email.utils import parseaddr, parsedate_to_datetime
+from email.utils import getaddresses, parseaddr, parsedate_to_datetime
 from typing import Any
 
 import httpx
 
 from app.main import is_internal_mail_address, settings
+from app.mail_activity import WORK_ADDRESSES
+from app.mailbox_history import find_uids, folder_batch, sent_folder
+from app.mail_identity import PETER_ADDRESSES, ZHIWU_ADDRESSES, canonical_address
+from urllib.parse import quote
 
 logger = logging.getLogger("zhiwu.mail_sync")
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
@@ -176,8 +181,17 @@ def _customer_lookup(store: MailStore, owner_id: str) -> tuple[dict[str, str], d
     # to identify that shared customer; it still never exposes another mailbox.
     mappings = store.request("GET", "customer_email_mappings?select=customer_id,email_address,contact_name") or []
     projects = store.request("GET", "projects?import_reverted=eq.false&archived_at=is.null&select=id,customer_id,product_id&order=created_at.desc") or []
-    customer_by_email = {str(row.get("email", "")).lower(): row["id"] for row in customers if row.get("email")}
-    customer_by_email.update({str(row.get("email_address", "")).lower(): row["customer_id"] for row in mappings if row.get("email_address")})
+    active = {row["id"] for row in customers}
+    candidates: dict[str, set[str]] = {}
+    for row in customers:
+        address = canonical_address(row.get("email"))
+        if address and not is_internal_mail_address(address):
+            candidates.setdefault(address, set()).add(row["id"])
+    for row in mappings:
+        address = canonical_address(row.get("email_address"))
+        if address and row["customer_id"] in active and not is_internal_mail_address(address):
+            candidates.setdefault(address, set()).add(row["customer_id"])
+    customer_by_email = {address: next(iter(ids)) for address, ids in candidates.items() if len(ids) == 1}
     customer_by_contact: dict[str, str] = {}
     for row in [*customers, *mappings]:
         contact = _normalized(row.get("contact_person") or row.get("contact_name"))
@@ -331,37 +345,29 @@ def _reconcile_linked_email_activity(
     )
 
 
-def _reconcile_existing_links(
-    store: MailStore, owner_id: str, customer_by_email: dict[str, str], customer_by_contact: dict[str, str],
-    project_by_customer: dict[str, dict[str, str | None]], contact_name_by_customer: dict[str, str],
-    last_contact_by_customer: dict[str, str],
-) -> int:
-    """Backfill older synchronised mail after a customer mapping is added."""
-    rows = store.request("GET", f"emails?user_id=eq.{owner_id}&customer_id=is.null&select=id,sender,sender_name,receiver,subject,content_text,content_preview,received_at,status&limit=500") or []
+def _match_customer(sender: str, receiver: str | None, customer_by_email: dict[str, str], sent=False) -> str | None:
+    addresses = ({address.casefold() for _, address in getaddresses([receiver or ""])}
+                 if sent else {canonical_address(sender)})
+    matches = {customer_by_email[address] for address in addresses
+               if not is_internal_mail_address(address) and address in customer_by_email}
+    return next(iter(matches)) if len(matches) == 1 else None
+
+
+def _reconcile_existing_links(store, config, customer_by_email, projects, activity_ready):
+    """An exact, unique mailbox match can associate a row without creating a customer."""
+    fields = "id,sender,receiver,status" + (",sent_verified_at" if activity_ready else "")
+    rows = store.request("GET", f"emails?user_id=eq.{config.owner_user_id}&customer_id=is.null&select={fields}&order=received_at.desc&limit=500") or []
     linked = 0
     for row in rows:
-        sender = str(row.get("sender") or "")
-        customer_id = (
-            _resolve_internal_forward_customer(
-                row.get("receiver"), row.get("subject"), row.get("content_text") or row.get("content_preview"),
-                customer_by_email, customer_by_contact,
-            )
-            if is_internal_mail_address(sender)
-            else _resolve_customer(sender, row.get("sender_name"), customer_by_email, customer_by_contact)
-        )
-        if not customer_id:
-            customer_id = _create_pending_customer_from_email(store, owner_id, row, customer_by_email, customer_by_contact)
+        customer_id = _match_customer(row["sender"], row.get("receiver"), customer_by_email, bool(row.get("sent_verified_at")))
         if not customer_id:
             continue
-        project = project_by_customer.get(customer_id, {})
-        store.request("PATCH", f"emails?id=eq.{row['id']}", {
+        project = projects.get(customer_id, {})
+        updated = store.request("PATCH", f"emails?id=eq.{row['id']}&customer_id=is.null", {
             "customer_id": customer_id, "project_id": project.get("id"), "product_id": project.get("product_id"),
-            "status": "linked" if row.get("status") in ("new_lead", "unread", None) else row.get("status"),
-        })
-        if not is_internal_mail_address(sender):
-            _remember_mapping(store, owner_id, sender, customer_id, contact_name_by_customer.get(customer_id))
-        _record_linked_email_activity(store, owner_id, row, customer_id, last_contact_by_customer)
-        linked += 1
+            "status": "linked" if row["status"] in ("new_lead", "unread") else row["status"],
+        }) or []
+        linked += len(updated)
     return linked
 
 
@@ -391,6 +397,18 @@ def _configured_mailboxes(store: MailStore) -> list[MailboxRuntime]:
             port=int(port_value or 993), username=str(username) if username else None,
             password=str(password) if password else None, folder=folder,
         ))
+        # Independent .cn mailboxes can feed the same private member account.
+        # If the address is only an alias, its main mailbox already delivers it.
+        aliases = {"zhiwu": "zhiwu@neonlion.cn", "peter": "info@neonlion.cn"}
+        alias = aliases.get(key)
+        alias_password = _mailbox_value(key + "_cn", "PASSWORD")
+        alias_host = _mailbox_value(key + "_cn", "HOST", host)
+        if alias and alias_password and alias_host and canonical_address(str(username or "")) != alias:
+            result.append(MailboxRuntime(
+                id=account["id"],owner_user_id=account["user_id"],key=key+"_cn",label=account["label"],
+                email_address=alias,host=str(alias_host),port=int(_mailbox_value(key+"_cn","PORT",port_value) or 993),
+                username=alias,password=str(alias_password),folder=str(_mailbox_value(key+"_cn","FOLDER","INBOX")),
+            ))
     # Backward compatibility keeps Zhiwu's already deployed single-mailbox sync
     # working before the database migration creates mailbox_accounts.
     if not result and all((cfg.mail_host, cfg.mail_username, cfg.mail_password, cfg.mail_owner_user_id)):
@@ -402,94 +420,148 @@ def _configured_mailboxes(store: MailStore) -> list[MailboxRuntime]:
     return result
 
 
-def _sync_mailbox(store: MailStore, mailbox_config: MailboxRuntime) -> dict[str, int]:
-    required = (mailbox_config.host, mailbox_config.username, mailbox_config.password, mailbox_config.owner_user_id)
-    if not all(required):
-        store.update_sync(mailbox_config, "Not configured")
-        logger.info("Mailbox %s is awaiting server-only IMAP credentials", mailbox_config.key)
-        return {"processed": 0, "saved": 0, "linked": 0}
-    store.update_sync(mailbox_config, "Running")
+def _activity_progress(store, owner_id):
     try:
-        customer_by_email, customer_by_contact, project_by_customer, contact_name_by_customer, last_contact_by_customer = _customer_lookup(store, mailbox_config.owner_user_id)
-        recovered = _reconcile_existing_links(
-            store, mailbox_config.owner_user_id, customer_by_email, customer_by_contact,
-            project_by_customer, contact_name_by_customer, last_contact_by_customer,
-        )
-        activity_backfilled = _reconcile_linked_email_activity(store, mailbox_config.owner_user_id, last_contact_by_customer)
+        rows = store.request("GET", f"email_sync?user_id=eq.{owner_id}&select=mail_activity&limit=1") or []
+        return (rows[0].get("mail_activity") or {}) if rows else {}
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 400 and "mail_activity" in exc.response.text:
+            return None
+        raise
 
-        with imaplib.IMAP4_SSL(mailbox_config.host, mailbox_config.port) as mailbox:
-            mailbox.login(mailbox_config.username, mailbox_config.password)
-            mailbox.select(mailbox_config.folder, readonly=True)
-            result, data = mailbox.uid("search", None, "ALL")
-            if result != "OK":
-                raise RuntimeError("Unable to list IMAP messages")
-            uids = data[0].split()[-settings().mail_sync_max_messages :]
-            saved = 0
-            for uid in reversed(uids):
-                result, parts = mailbox.uid("fetch", uid, "(RFC822)")
-                if result != "OK" or not parts or not parts[0]:
-                    continue
-                raw = parts[0][1]
-                if not isinstance(raw, bytes):
-                    continue
-                message = BytesParser(policy=policy.default).parsebytes(raw)
-                sender_name, sender = parseaddr(message.get("From", ""))
-                sender = sender.lower()
-                content = _text(message)
-                # A colleague's address is never treated as a customer address.
-                # For forwarded threads, use the actual customer evidence inside
-                # the message only when it identifies one customer uniquely.
-                customer_id = (
-                    _resolve_internal_forward_customer(
-                        message.get("To", ""), message.get("Subject", ""), content,
-                        customer_by_email, customer_by_contact,
-                    )
-                    if is_internal_mail_address(sender)
-                    else _resolve_customer(sender, sender_name, customer_by_email, customer_by_contact)
-                )
-                if not customer_id:
-                    customer_id = _create_pending_customer_from_email(
-                        store, mailbox_config.owner_user_id,
-                        {"sender": sender, "sender_name": sender_name, "subject": message.get("Subject", ""), "content_text": content},
-                        customer_by_email, customer_by_contact,
-                    )
-                project = project_by_customer.get(customer_id or "", {})
-                message_id = message.get("Message-ID") or f"imap-{uid.decode(errors='ignore')}"
-                payload = {
-                    "user_id": mailbox_config.owner_user_id,
-                    "mailbox_id": mailbox_config.id,
-                    "message_id": message_id,
-                    "sender": sender or message.get("From", "未知发件人"),
-                    "receiver": message.get("To", ""),
-                    "sender_name": sender_name or None,
-                    "subject": message.get("Subject", "(无主题)"),
-                    "content_preview": " ".join(content.split())[:280],
-                    "content_text": content,
-                    "received_at": _received_at(message.get("Date")),
-                    "attachment_count": sum(1 for part in message.walk() if part.get_content_disposition() == "attachment"),
-                    "customer_id": customer_id,
-                    "project_id": project.get("id"),
-                    "product_id": project.get("product_id"),
-                    "category": _category(message.get("Subject", ""), content),
-                    "status": "linked" if customer_id else "new_lead",
-                }
-                created = store.request("POST", "emails?on_conflict=user_id,message_id", payload, "resolution=ignore-duplicates,return=representation") or []
-                if customer_id and created:
-                    _record_linked_email_activity(store, mailbox_config.owner_user_id, created[0], customer_id, last_contact_by_customer)
-                if customer_id:
-                    _remember_mapping(store, mailbox_config.owner_user_id, sender, customer_id, contact_name_by_customer.get(customer_id))
-                saved += len(created)
-            try:
-                _sync_sent_evidence(mailbox, store, mailbox_config)
-            except Exception:
-                logger.warning('Sent reply evidence unavailable for mailbox %s; no replies inferred', mailbox_config.key)
-        store.update_sync(mailbox_config, "Success", saved)
-        logger.info("Mailbox %s sync finished: processed=%s saved=%s linked=%s crm_history=%s", mailbox_config.key, len(uids), saved, recovered, activity_backfilled)
-        return {"processed": len(uids), "saved": saved, "linked": recovered}
+
+def _sync_message(mailbox, uid, store, config, customer_by_email, projects, direction, activity_ready):
+    status, parts = mailbox.uid("fetch", str(uid), "(INTERNALDATE BODY.PEEK[])")
+    raw = next((item[1] for item in parts or [] if isinstance(item, tuple) and isinstance(item[1], bytes)), None)
+    if status != "OK":
+        raise RuntimeError("邮件读取不完整，下次同步会重试。")
+    if raw is None:
+        return None
+    message = BytesParser(policy=policy.default).parsebytes(raw)
+    sender_name, sender = parseaddr(message.get("From", ""))
+    sender = sender.casefold()
+    username = canonical_address(config.username)
+    from_sent_folder = direction == "sent"
+    headers = next((item[0] for item in parts if isinstance(item, tuple) and isinstance(item[0], bytes)), b"")
+    internal_date = re.search(rb'INTERNALDATE "([^"]+)"', headers)
+    try:
+        stored_at = datetime.strptime(internal_date[1].decode("ascii").strip(), "%d-%b-%Y %H:%M:%S %z") if internal_date else None
+    except (ValueError, UnicodeError):
+        stored_at = None
+    sent_on = None
+    owned = ZHIWU_ADDRESSES if username in ZHIWU_ADDRESSES else PETER_ADDRESSES
+    if from_sent_folder and username in WORK_ADDRESSES and sender in owned:
+        try:
+            sent_on = parsedate_to_datetime(message.get("Date", ""))
+        except (TypeError, ValueError, IndexError):
+            pass
+    sent = sent_on is not None and sent_on.tzinfo is not None
+    recorded_at = sent_on if sent else stored_at
+    when = recorded_at.astimezone(timezone.utc).isoformat() if recorded_at else _received_at(message.get("Date"))
+    receiver = ", ".join(str(message.get(field) or "") for field in ("To","Cc") if message.get(field))
+    customer_id = _match_customer(sender, receiver, customer_by_email, sent) if sent or not from_sent_folder else None
+    project = projects.get(customer_id or "", {})
+    content = _text(message)
+    message_id = str(message.get("Message-ID") or "").strip() or "rfc822-" + hashlib.sha256(raw).hexdigest()
+    subject = str(message.get("Subject") or "(无主题)")
+    new = {
+        "user_id": config.owner_user_id, "mailbox_id": config.id, "message_id": message_id,
+        "sender": sender or str(message.get("From") or "未知发件人"),
+        "receiver": receiver, "sender_name": sender_name or None,
+        "subject": subject, "content_preview": " ".join(content.split())[:280], "content_text": content,
+        "received_at": when,
+        "attachment_count": sum(1 for part in message.walk() if part.get_content_disposition()=="attachment"),
+        "customer_id": customer_id, "project_id": project.get("id"), "product_id": project.get("product_id"),
+        "category": _category(subject, content), "status": "linked" if customer_id else "new_lead",
+    }
+    if activity_ready:
+        new["source_mailbox"] = sender if sent else (username if username in WORK_ADDRESSES and not from_sent_folder else None)
+        if sent:
+            new["sent_verified_at"] = when
+    inserted = store.request("POST", "emails?on_conflict=user_id,message_id", new,
+                             "resolution=ignore-duplicates,return=representation") or []
+    if sent and not inserted:
+        key = f"user_id=eq.{config.owner_user_id}&message_id=eq.{quote(message_id,safe='')}"
+        store.request("PATCH", f"emails?{key}&sent_verified_at=is.null",
+                      {"sent_verified_at":when,"received_at":when,"source_mailbox":sender,"receiver":receiver}, "return=minimal")
+        if customer_id:
+            store.request("PATCH", f"emails?{key}&customer_id=is.null", {
+                "customer_id":customer_id,"project_id":project.get("id"),"product_id":project.get("product_id"),"status":"linked",
+            }, "return=minimal")
+    if sent and config.id:
+        parent = str(message.get("In-Reply-To") or "").strip()
+        if re.fullmatch(r"<[^<>\s]+>", parent) and not message_id.startswith("rfc822-"):
+            store.request("POST", "mail_reply_evidence?on_conflict=user_id,sent_message_id,reply_to_message_id", {
+                "user_id": config.owner_user_id, "mailbox_id": config.id, "reply_to_message_id": parent,
+                "sent_message_id": message_id, "sent_at": when,
+            }, "resolution=ignore-duplicates,return=minimal")
+    return inserted[0] if inserted else None
+
+
+def _sync_mailbox(store: MailStore, config: MailboxRuntime) -> dict[str, int]:
+    totals = {"processed": 0, "saved": 0, "linked": 0}
+    if not all((config.host, config.username, config.password, config.owner_user_id)):
+        store.update_sync(config, "Not configured")
+        logger.info("Mailbox %s is awaiting server-only IMAP credentials", config.key)
+        return totals
+    store.update_sync(config, "Running")
+    try:
+        failed = False
+        progress = _activity_progress(store, config.owner_user_id)
+        activity_ready = progress is not None
+        customer_by_email, _, projects, _, last_contacts = _customer_lookup(store, config.owner_user_id)
+        totals["linked"] = _reconcile_existing_links(store, config, customer_by_email, projects, activity_ready)
+        limit = settings().mail_sync_max_messages
+        username = config.username.casefold()
+        with imaplib.IMAP4_SSL(config.host, config.port, timeout=20) as mailbox:
+            mailbox.login(config.username, config.password)
+            if not activity_ready:
+                checked, _ = mailbox.select(config.folder, readonly=True)
+                if checked != "OK":
+                    raise RuntimeError("收件文件夹暂时无法读取。")
+                uids = find_uids(mailbox)[-limit:]
+                for uid in uids:
+                    row = _sync_message(mailbox,uid,store,config,customer_by_email,projects,"received",False)
+                    if row and row.get("customer_id"):
+                        _record_linked_email_activity(store,config.owner_user_id,row,row["customer_id"],last_contacts)
+                    totals["processed"] += 1
+                    totals["saved"] += bool(row)
+                _sync_sent_evidence(mailbox, store, config)
+            else:
+                sources = progress.setdefault("sources", {})
+                source = sources.setdefault(username, {}) if username in WORK_ADDRESSES else sources.setdefault(config.key, {})
+                for direction, folder in (("received",config.folder),("sent",sent_folder(mailbox))):
+                    entry = source.setdefault(direction, {})
+                    if folder is None:
+                        entry["status"] = "unavailable"
+                        store.request("PATCH", f"email_sync?user_id=eq.{config.owner_user_id}", {"mail_activity":progress}, "return=minimal")
+                        continue
+                    try:
+                        inbox_is_same = direction=="sent" and folder.strip('"').casefold()==config.folder.casefold()
+                        if inbox_is_same:
+                            raise RuntimeError("已发送和收件文件夹不能相同。")
+                        uids, checkpoint = folder_batch(mailbox,folder,entry.get("checkpoint",{}),limit)
+                        for uid in uids:
+                            row = _sync_message(mailbox,uid,store,config,customer_by_email,projects,direction,True)
+                            previous = entry.get("checkpoint") or {}
+                            if (direction == "received" and previous.get("validity") == checkpoint["validity"]
+                                    and uid > previous.get("high", 0) and row and row.get("customer_id")):
+                                _record_linked_email_activity(store,config.owner_user_id,row,row["customer_id"],last_contacts)
+                            totals["processed"] += 1
+                            totals["saved"] += bool(row)
+                        entry.update(checkpoint=checkpoint,status="ready",at=datetime.now(timezone.utc).isoformat())
+                    except (RuntimeError, imaplib.IMAP4.error, httpx.HTTPError):
+                        failed = True
+                        entry["status"] = "error"
+                        logger.warning("Mailbox %s %s folder sync incomplete; checkpoint retained", config.key, direction)
+                    store.request("PATCH", f"email_sync?user_id=eq.{config.owner_user_id}", {"mail_activity":progress}, "return=minimal")
+        store.update_sync(config, "Error" if failed else "Success", totals["saved"],
+                          "部分邮件文件夹未同步完成，服务会重试。" if failed else None)
+        logger.info("Mailbox %s sync finished: %s", config.key, totals)
     except Exception as exc:
-        logger.exception("Mailbox %s sync failed", mailbox_config.key)
-        store.update_sync(mailbox_config, "Error", 0, str(exc)[:500])
-        return {"processed": 0, "saved": 0, "linked": 0}
+        logger.warning("Mailbox %s sync failed: %s", config.key, type(exc).__name__)
+        store.update_sync(config,"Error",totals["saved"],"邮件同步暂未完成，服务会重试。")
+    return totals
 
 
 def _sync_sent_evidence(mailbox, store, config):

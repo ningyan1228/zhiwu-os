@@ -67,8 +67,23 @@ export type MailEmail = {
   content_preview?: string; content_text?: string; received_at: string; attachment_count: number
   customer_id?: string; project_id?: string; product_id?: string
   is_internal_sender?: boolean
+  sent_verified_at?: string | null
   status: 'unread' | 'new_lead' | 'linked' | 'followup_created' | 'completed'
   category: 'customer_inquiry' | 'technical' | 'quotation' | 'sample' | 'payment' | 'other'; created_at: string
+}
+export type MailActivityItem = Pick<MailEmail,'id'|'message_id'|'sender'|'receiver'|'sender_name'|'subject'|'received_at'|'customer_id'|'status'> & {
+  direction: 'received'|'sent'|'unverified'
+  contact_mailboxes: string[]
+}
+export type MailActivityDay = {
+  from_date: string
+  before: string
+  today: string
+  emails: MailActivityItem[]
+  sent_supported: boolean
+  sync_status: string
+  sync_at: string | null
+  sources: Record<string,Record<string,{status:string;checkpoint?:{history_complete?:boolean}}>>
 }
 export type MailAiFactCard = {
   id: string; email_id: string; provider: string; model: string; prompt_version: string

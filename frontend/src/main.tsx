@@ -1,3 +1,5 @@
+import { DailyMailView } from './DailyMailView'
+import { CustomerMailHistory } from './CustomerMailHistory'
 import { CustomerContact } from './CustomerCards'
 import { InquiryCustomerContext } from './InquiryCustomerLink'
 import { primaryContactMailbox, primaryMailboxPrefix, workMailboxes } from './customerOwnership'
@@ -172,6 +174,8 @@ function App() {
   const [emails, setEmails] = useState<MailEmail[]>([])
   const [mailStatus, setMailStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [mailRefresh, setMailRefresh] = useState(0)
+  const [mailActivityRevision,setMailActivityRevision] = useState(0)
+  const [mailMode,setMailMode] = useState<'daily'|'all'>('daily')
   const [emailSync, setEmailSync] = useState<EmailSync>({ status: 'Not configured', total_synced: 0, last_sync_time: null })
   const [mailbox, setMailbox] = useState<MailboxAccount>({ label: '当前邮件中心', email_address: null, is_active: false, configured: false })
   useEffect(() => {
@@ -389,17 +393,20 @@ function App() {
     if (result.task) setTasks(current => [result.task!, ...current])
     setEmails(current => current.map(item => item.id === email.id ? result.email : item))
     setSelectedEmail(current => current?.id === email.id ? result.email : current)
+    setMailActivityRevision(value=>value+1)
   }
   const linkEmail = async (email: MailEmail, customer: Customer) => {
     const linked = await api.linkEmail(email.id, { customer_id: customer.id, contact_name: customer.contact_person })
     setEmails(current => current.map(item => item.id === email.id ? linked : item))
     setSelectedEmail(current => current?.id === email.id ? linked : current)
+    setMailActivityRevision(value=>value+1)
   }
   const createCustomerFromEmail = async (email: MailEmail, payload: Omit<Customer, 'id' | 'created_at' | 'last_contact_date'>) => {
     const result = await api.createCustomerFromEmail(email.id, payload)
     setCustomers(current => [result.customer, ...current])
     setEmails(current => current.map(item => item.id === email.id ? result.email : item))
     setSelectedEmail(current => current?.id === email.id ? result.email : current)
+    setMailActivityRevision(value=>value+1)
   }
   const updateEmailStatus = async (email: MailEmail, status: MailEmail['status']) => {
     const updated = await api.updateEmailStatus(email.id, status)
@@ -544,7 +551,15 @@ function App() {
       {view === 'commitments' && <TradeCommitmentLedger commitments={tradeCommitments} customers={customers} projects={projects} products={products} create={async payload => { const created = await api.createTradeCommitment(payload); setTradeCommitments(current => [created, ...current]) }} update={async (id, payload) => { const updated = await api.updateTradeCommitment(id, payload); setTradeCommitments(current => current.map(item => item.id === id ? updated : item)) }} />}
       {['crm','business-map','projects','mail','products'].includes(view)&&<details className="audit-provenance"><summary>统计口径与数据来源</summary><p>{({crm:'来源：工作站 CRM。单位：客户记录；按当前账号可见范围及页面搜索筛选。', 'business-map':'来源：工作站 CRM；按客户记录展示，与公开客户开发库分开。',projects:'来源：项目记录。单位：商机；同一客户可有多个商机，不能与客户数直接比较。',tasks:'来源：CRM、邮件及已保存任务。报价与样品按客户阶段统计；待处理邮件包含 unread、linked、followup_created；新线索为未关联客户的 new_lead 邮件。它们不是今天必须完成的任务数。',mail:'来源：邮件中心。单位：封；按页面状态筛选，不等于客户数或跟进任务数。',products:'来源：工作站产品画像。单位：画像记录；与技术资料页的产品类别数不同。'} as Record<string,string>)[view]}</p></details>}
       {view === 'suppliers' && <SupplierCenter suppliers={suppliers} links={supplierLinks} rfqs={supplierRfqs} insights={supplierInsights} open={setSelectedSupplier} edit={supplier => { setEditingSupplier(supplier); setSupplierModal('edit') }} remove={archiveSupplier} create={() => setSupplierModal('create')} link={() => setSupplierModal('link')} createRfq={() => setSupplierModal('rfq')} />}
-      {view === 'mail' && <MailCenter emails={emails} sync={emailSync} mailbox={mailbox} readStatus={mailStatus} refresh={() => {setMailRefresh(value => value + 1);void loadReminders()}} customers={customers} projects={projects} products={products} open={openEmail} />}
+      {view==='mail'&&<>
+        <nav className="customer-workspace customer-tabs" aria-label="邮件查看方式">
+          <button aria-pressed={mailMode==='daily'} aria-current={mailMode==='daily'?'page':undefined} onClick={()=>setMailMode('daily')}>按日往来</button>
+          <button aria-pressed={mailMode==='all'} aria-current={mailMode==='all'?'page':undefined} onClick={()=>setMailMode('all')}>全部邮件</button>
+        </nav>
+        {mailMode==='daily'
+          ? <DailyMailView customers={customers} reminders={sharedReminderRows} revision={mailRefresh+mailActivityRevision} openCustomer={openCustomer} openEmail={async id=>openEmail(await api.email(id))}/>
+          : <MailCenter emails={emails} sync={emailSync} mailbox={mailbox} readStatus={mailStatus} refresh={() => {setMailRefresh(value => value + 1);void loadReminders()}} customers={customers} projects={projects} products={products} open={openEmail} />}
+      </>}
       {view === 'imports' && <ImportInbox customers={customers} afterApplied={async () => { const [customerRows, productRows, loadedFollowups, loadedProjects, taskRows, events, supplierRows, links, rfqs, insights] = await Promise.all([api.customers(), api.products(), api.followups(), api.projects(), api.tasks(), api.timeline(), api.suppliers(), api.supplierProjectLinks(), api.supplierRfqs(), api.supplierInsights()]); setCustomers(customerRows); setProducts(productRows); setFollowupRows(loadedFollowups); setProjects(loadedProjects); setTasks(taskRows); setTimelineEvents(events); setSuppliers(supplierRows); setSupplierLinks(links); setSupplierRfqs(rfqs); setSupplierInsights(insights);setProductCustomerRelations(await api.productCustomerRelations()) }} />}
       {view === 'products' && <Products products={products} archived={archivedProducts} refreshProducts={refreshProducts} customers={customers} relations={productCustomerRelations} projects={projects} followups={followupRows} emails={emails} tasks={tasks} timelineEvents={timelineEvents} create={() => setModal('product')} edit={product => { setSelectedProduct(product); setModal('product-edit') }} history={product => { setHistoryProduct(product); setModal('product-history') }} />}
       {view === 'relationships' && <RelationshipMatrix products={products} archived={archivedProducts} customers={customers} projects={projects} relations={productCustomerRelations} openCustomer={openCustomer} linkCustomer={setRelationProduct} relationSaved={saved => setProductCustomerRelations(rows => rows.map(row => row.id === saved.id ? saved : row))} />}
@@ -1048,7 +1063,7 @@ function CustomerDrawer({customer,row,refreshFollowups,unansweredCount,projects,
     <div className="drawer-head intelligence-head"><div className="company-avatar large">{countryFlags[customer.country] ?? customer.company_name[0]}</div><div><p>{customer.country} · {customer.contact_person}</p><div className="drawer-badges"><Stage stage={customer.customer_stage}/><ValueStars value={customer.customer_value}/></div></div></div><CustomerTags tags={customer.customer_tags}/>{!!unansweredCount && <p className="status-pill attention">有未回复来信 · {unansweredCount} 封</p>}{stageNotice&&<p role="status">{stageNotice}</p>}
     <div className="drawer-actions"><button className="primary" onClick={editCustomer}>编辑客户</button><button onClick={addFollowup} disabled={!allowProgress}>更新进度</button><button onClick={scheduleFollowup} disabled={!allowProgress}>编辑跟进安排</button><button onClick={addQuote}>创建报价</button><button onClick={()=>{close();window.location.hash="work/mail"}}>去邮件中心关联邮件</button><button disabled={!customerEmails.length} title={customerEmails.length?"打开最近的关联邮件":"该客户尚无关联邮件"} onClick={() => customerEmails[0] && openEmail(customerEmails[0])}>查看邮件</button></div>
     <DetailSection title="跟进记录" tab="timeline"><div className="followup-record-list">{notes.map(row => <article key={row.id}><time>{row.date}</time><p>{row.content}</p>{row.next_action && <p>下一步 {row.next_action}</p>}<RecordArchiveButton label="归档跟进" subject={`${customer.company_name} · ${row.date}`} save={reason => api.archiveFollowup(row.id, {archived:true,reason})} refresh={refreshFollowups}/></article>)}</div><ArchivedFollowups customerId={customer.id} refresh={refreshFollowups}/></DetailSection>
-    <DetailSection title="往来邮件" tab="emails">{customerEmails.length ? <div className="communication-timeline">{customerEmails.map(email => <button className="communication-item email-timeline-item" key={email.id} onClick={() => { close(); openEmail(email) }}><time>{email.received_at.slice(0, 10)}</time><div><b>{email.sender_name || '客户'}：{email.subject}</b><span>{email.content_preview || '无邮件预览'}</span></div></button>)}</div> : <p className="detail-empty">尚未同步到该客户的邮件。</p>}</DetailSection>
+    <DetailSection title="往来邮件" tab="emails"><CustomerMailHistory customerId={customer.id} openEmail={async id=>{const email=await api.email(id);close();openEmail(email)}}/></DetailSection>
     <DetailSection title="报价记录" tab="quotes">{customerQuotes.length ? <div className="quote-list">{customerQuotes.map(quote => <div className="quote-row" key={quote.id}><div><b>{quote.product_code ?? customer.product_interest}</b><span>{quote.quantity} · {quote.trade_term}</span></div><div><b>{quote.amount ? `${quote.currency} ${quote.amount.toLocaleString()}` : 'Amount pending'}</b><span>{quote.status}</span></div></div>)}</div> : customer.quotation ? <div className="quotation-box">{customer.quotation.map(item => <span key={item}>{item}</span>)}</div> : <p className="detail-empty">当前没有正式报价记录。</p>}</DetailSection>
     <DetailSection title="样品进度" tab="overview"><div className="sample-box"><Package size={16}/><span>{customer.sample_status ?? customer.status_label ?? '等待样品安排'}</span></div>{customer.current_progress && <div className="progress-detail"><span>当前进度</span>{list(customer.current_progress)}</div>}</DetailSection>
     <DetailSection title="客户概况" tab="overview"><div className="memory-card"><div><Brain size={16}/><span>客户是谁</span><b>{customer.customer_summary}</b></div><div><span>为什么联系</span><b>{customer.customer_background}</b></div><div><span>当前需求</span><b>{customer.customer_need}</b></div><div className="memory-notes"><span>注意事项</span><b>{customer.important_notes}</b></div></div></DetailSection>

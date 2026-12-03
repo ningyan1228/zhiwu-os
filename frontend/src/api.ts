@@ -148,6 +148,9 @@ export const api = {
   // The Mail Center metrics must reflect the full mailbox rather than the
   // API's old first-page default of 100 records.
   emails: () => request<MailEmail[]>('/api/emails?limit=500').then(rows => rows.map(asMailEmail)),
+  email: (id: string) => request<MailEmail>(`/api/emails/${encodeURIComponent(id)}`).then(asMailEmail),
+  dailyEmailActivity: (before?: string, days=14) => request<import('./types').MailActivityDay>(`/api/email-activity?days=${days}${before? '&before='+encodeURIComponent(before):''}`,{cache:'no-store'}),
+  customerEmailActivity: (id: string, offset=0) => request<import('./types').MailActivityItem[]>(`/api/email-activity/customer/${encodeURIComponent(id)}?offset=${offset}`,{cache:'no-store'}),
   mailbox: () => request<MailboxAccount>('/api/mailbox'),
   unlinkedEmails: () => request<MailEmail[]>('/api/emails/unlinked').then(rows => rows.map(asMailEmail)),
   emailSync: () => request<EmailSync>('/api/email-sync'),
