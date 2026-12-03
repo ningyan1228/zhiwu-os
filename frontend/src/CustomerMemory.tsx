@@ -2,7 +2,8 @@ import { CustomerContact, CustomerCover } from './CustomerCards'
 import { businessPerson } from './customerOwnership'
 import { CustomerOwnership } from './OwnershipPanel'
 import { customerIdentity } from './customerIdentity'
-import { followupAssessment, customerPlan, latestManualFollowup, effectiveFollowupDate, reminderToday } from './followupModel'
+import { customerFollowupClosed, followupAssessment, customerPlan, latestManualFollowup, effectiveFollowupDate, reminderToday, type ReminderRow } from './followupModel'
+import { followupBrief } from './followupBrief'
 import { useState, type ReactNode } from 'react'
 import type { Customer, Project, Product, Followup, MailEmail } from './types'
 import './customer-memory.css'
@@ -33,14 +34,15 @@ const followupTimeLabel = (date?: string | null) => {
   return { text: `${gap} 天后 · ${date}`, tone: 'upcoming' }
 }
 const customerSchedule=(c:Customer,_fs:Followup[])=>followupTimeLabel(effectiveFollowupDate(c))
-type SummaryProps = { customer: Customer; projects: Project[]; products: Product[]; followups: Followup[] }
-export function MemorySummary({ customer, projects, products, followups }: SummaryProps) {
+type SummaryProps = { customer: Customer; projects: Project[]; products: Product[]; followups: Followup[]; row?: ReminderRow }
+export function MemorySummary({ customer, projects, products, followups, row }: SummaryProps) {
   const latest = latestFollowup(customer, followups)
   const date = latest?.date || customer.last_contact_date
   const validDate = isDate(date)
   const age = validDate ? Math.floor((Date.now() - Date.parse(date)) / 86400000) : null
   const related = projects.filter(item => item.customer_id === customer.id)
   const progress = latest?.content.trim().split('\n')[0] || '尚无实际跟进记录'
+  const status = customerFollowupClosed(customer) ? '跟进已关闭' : row ? followupBrief(row, row.latestIncoming, reminderToday()).status : progress
   const stageReview = ['New','Inquiry','New Inquiry'].includes(customer.customer_stage) && /(?:已确认收款|已收款|已寄样|已完成付款)/.test(progress)
   const nextAction = customerPlan(customer,followups).text
 
@@ -49,7 +51,7 @@ export function MemorySummary({ customer, projects, products, followups }: Summa
       {stageReview&&<div><dt>阶段待核对</dt><dd>最近沟通已有付款或寄样进展，请核对当前阶段。</dd></div>}
       <div><dt>关注什么产品</dt><dd>{customerIdentity(customer).product}</dd></div>
       <div><dt>用在哪</dt><dd>{readable(customer.application)}</dd></div>
-      <div><dt>最近记录</dt><dd>{progress}<small>{validDate ? date.slice(0, 10) : '记录日期待补充'} · {latest ? '客户跟进记录' : '客户档案'}</small></dd></div>
+      <div><dt>当前状态</dt><dd>{status}<small>{validDate ? date.slice(0, 10) : '记录日期待补充'} · {latest ? '客户跟进记录' : '客户档案'}</small></dd></div>
       <div><dt>下一步计划</dt><dd>{nextAction || '尚未记录下一步'}<small>{customerPlan(customer,followups).source}</small>{followupAssessment(customer,followups).dateReview&&<small>跟进日期待核：旧日期后已有人工沟通，请重新核对安排。</small>}<small>跟进日期：{effectiveFollowupDate(customer) || '未设置或已关闭'}</small></dd></div>
     </dl>
     {(age === null || age >= 30) && <p className="memory-age">{age === null ? '进展日期待补充' : `这条记录距今 ${age} 天`}，当前情况需要重新确认。</p>}

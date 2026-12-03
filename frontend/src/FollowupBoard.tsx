@@ -48,7 +48,15 @@ export function FollowupBoard({rows,data,openCustomer,openEmail,refresh,refreshT
  const today=reminderToday()
  const present=(r:ReminderRow)=>followupBrief(r,data.latest_incoming?.[r.customer.id],today)
  const [mailboxFilter,setMailboxFilter]=useState('all')
- const shown=rows.filter(r=>mailboxFilter==='all'||contactMailboxes(r.customer).some(email=>staffIdentity(email)===mailboxFilter)).filter(r=>(reasonFilter==='全部事由'||reasonOf(r.customer.followup_reason).tag===reasonFilter)&&(filter==='全部'||r.status===filter)&&(customerIdentity(r.customer).label+' '+r.customer.contact_person+' '+ownershipSummary(r.customer)).toLowerCase().includes(query.toLowerCase())&&(!selectedDate||r.date===selectedDate))
+ const shown=rows.filter(r=>{
+   const identity=customerIdentity(r.customer)
+   const searchable=[identity.label,identity.contact,r.customer.email,ownershipSummary(r.customer),...contactMailboxes(r.customer)].join(' ').toLowerCase()
+   return (mailboxFilter==='all'||contactMailboxes(r.customer).some(email=>staffIdentity(email)===mailboxFilter))
+     && (reasonFilter==='全部事由'||reasonOf(r.customer.followup_reason).tag===reasonFilter)
+     && (filter==='全部'||(filter==='跟进日期待核'?r.dateReview:r.status===filter))
+     && searchable.includes(query.trim().toLowerCase())
+     && (!selectedDate||r.date===selectedDate)
+ })
  const [weekOffset,setWeekOffset]=useState(0)
  const week=Array.from({length:7},(_,i)=>{const d=new Date(today+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+weekOffset*7+i);return d.toISOString().slice(0,10)})
  const day=selectedDate||today
