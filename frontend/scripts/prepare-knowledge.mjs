@@ -4,12 +4,12 @@ import { resolve, join } from 'node:path'
 import { applyDatabaseCopy, applyInquiryIdentity, polishKnowledge } from './polish-knowledge.mjs'
 
 // Only this audited public revision is imported. Private imports are never copied.
-const revision = '27748e0ba82e8cc9e9e4ff33edf03b90c2f4fb22'
+const revision = '96c910ee5e35ef87a159cc9eb5117ab9502fd116'
 const cache = resolve('.knowledge-source')
 if (!process.env.KNOWLEDGE_SOURCE) {
   mkdirSync(cache, {recursive:true})
-  if (!existsSync(join(cache, 'source.tar.gz'))) execFileSync('curl', ['--fail','--location','--retry','3',`https://codeload.github.com/ningyan1228/knowledge-workbench/tar.gz/${revision}`,'-o',join(cache,'source.tar.gz')], {stdio:'inherit'})
-  execFileSync('tar',['-xzf',join(cache,'source.tar.gz'),'-C',cache])
+  if (!existsSync(join(cache, revision + '.tar.gz'))) execFileSync('curl', ['--fail','--location','--retry','3',`https://codeload.github.com/ningyan1228/knowledge-workbench/tar.gz/${revision}`,'-o',join(cache,revision + '.tar.gz')], {stdio:'inherit'})
+  execFileSync('tar',['-xzf',join(cache,revision + '.tar.gz'),'-C',cache])
 }
 const source = process.env.KNOWLEDGE_SOURCE || join(cache,`knowledge-workbench-${revision}`)
 const target = resolve('src/knowledge-generated')
